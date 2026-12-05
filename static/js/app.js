@@ -36,6 +36,63 @@ function cleanText(str) {
     .replace(/Â/g, "");
 }
 
+
+const EXT_ICON_PALETTE = [
+  ["#26a69a", "#0d3b37"],
+  ["#f59e0b", "#451a03"],
+  ["#ec4899", "#500724"],
+  ["#8b5cf6", "#2e1065"],
+  ["#3b82f6", "#172554"],
+  ["#10b981", "#064e3b"],
+  ["#ef4444", "#450a0a"],
+  ["#06b6d4", "#164e63"],
+  ["#f97316", "#431407"],
+  ["#a855f7", "#3b0764"],
+  ["#14b8a6", "#134e4a"],
+  ["#eab308", "#422006"],
+];
+
+const EXT_ICON_GLYPHS = [
+  '<polygon points="9,7 18,12 9,17" fill="currentColor"/>',
+  '<rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 6v12M16 6v12" stroke="currentColor" stroke-width="1.8"/>',
+  '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 12h16M12 4a12 12 0 0 1 0 16M12 4a12 12 0 0 0 0 16" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  '<path d="M12 3l2.6 5.3 5.9.9-4.3 4.2 1 5.8L12 16.5 6.8 19.2l1-5.8L3.5 9.2l5.9-.9Z" fill="currentColor"/>',
+  '<rect x="3" y="7" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/>',
+  '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8Z" fill="currentColor"/>',
+  '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  '<path d="M4 6h16v12H4z" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="10,9 16,12 10,15" fill="currentColor"/>',
+];
+
+function _hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function renderExtensionIcon(ext, size = "md") {
+  const key = String(ext?.value || ext?.display_name || "ext");
+  const label = cleanText(ext?.display_name || ext?.value || "EX").trim();
+  const h = _hashStr(key.toLowerCase());
+  const [fg, bg] = EXT_ICON_PALETTE[h % EXT_ICON_PALETTE.length];
+  const glyph = EXT_ICON_GLYPHS[(h >> 4) % EXT_ICON_GLYPHS.length];
+  const words = label.replace(/[^a-zA-Z0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+  const initials = words.length >= 2
+    ? (words[0][0] + words[1][0]).toUpperCase()
+    : label.slice(0, 2).toUpperCase();
+  const cls = size === "sm" ? "ext-icon-wrap sm" : "ext-icon-wrap";
+  const fallbackHtml = size === "sm"
+    ? `<svg class="ext-icon-svg" viewBox="0 0 24 24">${glyph}</svg>`
+    : `<svg class="ext-icon-svg" viewBox="0 0 24 24">${glyph}</svg><span class="ext-icon-initials">${escapeHtml(initials)}</span>`;
+  const iconUrl = (ext?.icon || "").trim();
+  return `<span class="${cls}" style="--ext-fg:${fg};--ext-bg:${bg};">
+    ${iconUrl ? `<img class="ext-icon-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(iconUrl)}" alt="" onerror="this.remove()" />` : ""}
+    <span class="ext-icon-fallback">${fallbackHtml}</span>
+  </span>`;
+}
+
 const ICON_PLAY = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
 const ICON_STAR = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
 const ICON_DOWNLOAD = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
@@ -48,6 +105,9 @@ const state = {
   currentDetailEpisodes: [],
   homeActiveRowIdx: 0,
   homeRowPages: {},
+  currentUser: null,
+  pendingVerifyEmail: "",
+  adminSubTab: "users",
   extTab: "installed",
   tvGroup: "All",
   movieProviderUrl: "",
@@ -127,6 +187,10 @@ const TAB_ROUTES = {
   history: { path: "/history", title: "Watch History & Bookmarks — IPTVMine Pro" },
   settings: { path: "/settings", title: "Settings — IPTVMine Pro" },
   detail: { path: "/detail", title: "Details — IPTVMine Pro" },
+  login: { path: "/login", title: "Sign In — IPTVMine Pro" },
+  register: { path: "/register", title: "Register — IPTVMine Pro" },
+  "verify-email": { path: "/verify-email", title: "Verify Email — IPTVMine Pro" },
+  admin: { path: "/admin", title: "Admin Dashboard — IPTVMine Pro" },
 };
 
 function tabFromPath(pathname) {
@@ -136,6 +200,10 @@ function tabFromPath(pathname) {
   if (p === "/history" || p === "/bookmarks") return "history";
   if (p === "/settings") return "settings";
   if (p === "/detail") return "detail";
+  if (p === "/login") return "login";
+  if (p === "/register") return "register";
+  if (p === "/verify-email") return "verify-email";
+  if (p === "/admin") return "admin";
   return "home";
 }
 
@@ -171,6 +239,7 @@ function navigate(tab, pushUrl = true) {
   else if (safeTab === "movies") loadMoviesTab();
   else if (safeTab === "history") loadHistoryAndBookmarks();
   else if (safeTab === "settings") loadSettingsTab();
+  else if (safeTab === "admin") initAdminPage();
   const savedY = uiCache.scrollByTab[safeTab] || 0;
   requestAnimationFrame(() => window.scrollTo(0, savedY));
 }
@@ -503,7 +572,7 @@ async function loadMoviesTab(force = false) {
 
     scraperChips.innerHTML = installed
       .map(
-        (s) => `<button class="chip ${s.value === state.selectedScraper.value ? "active" : ""}" onclick='selectMovieScraper(${JSON.stringify(s.value)})'>${escapeHtml(s.display_name)}</button>`
+        (s) => `<button class="chip ${s.value === state.selectedScraper.value ? "active" : ""}" onclick='selectMovieScraper(${JSON.stringify(s.value)})'>${renderExtensionIcon(s, "sm")}<span>${escapeHtml(s.display_name)}</span></button>`
       )
       .join("");
 
@@ -640,21 +709,34 @@ async function openMovieDetail(item, forceRefresh = false) {
   const posterEl = document.getElementById("detailPoster");
   if (item.image) { posterEl.style.display = "block"; posterEl.src = item.image; }
   else { posterEl.style.display = "none"; posterEl.removeAttribute("src"); }
-  document.getElementById("detailSynopsis").textContent = "Loading details...";
-  document.getElementById("detailBadges").innerHTML = "";
+  document.getElementById("detailSynopsis").innerHTML = `
+    <span class="skel skel-line"></span>
+    <span class="skel skel-line"></span>
+    <span class="skel skel-line short"></span>`;
+  document.getElementById("detailBadges").innerHTML = `
+    <span class="skel skel-pill"></span>
+    <span class="skel skel-pill" style="width:64px;"></span>
+    <span class="skel skel-pill" style="width:74px;"></span>`;
   const genresEl = document.getElementById("detailGenres");
-  if (genresEl) genresEl.innerHTML = "";
+  if (genresEl) genresEl.innerHTML = `<span class="skel skel-pill" style="width:68px;"></span><span class="skel skel-pill" style="width:76px;"></span>`;
   const castEl = document.getElementById("detailCast");
   if (castEl) { castEl.style.display = "none"; castEl.textContent = ""; }
   const creatorsEl = document.getElementById("detailCreators");
   if (creatorsEl) { creatorsEl.style.display = "none"; creatorsEl.textContent = ""; }
   const galWrap = document.getElementById("detailGalleryWrap");
-  if (galWrap) galWrap.style.display = "none";
+  const galGrid = document.getElementById("detailGalleryGrid");
+  if (galWrap && galGrid) {
+    galWrap.style.display = "block";
+    galGrid.innerHTML = `<span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span>`;
+  }
   const trWrap = document.getElementById("detailTrailerWrap");
   if (trWrap) trWrap.style.display = "none";
   const trPlayer = document.getElementById("detailTrailerPlayer");
   if (trPlayer) trPlayer.innerHTML = "";
-  document.getElementById("detailServers").innerHTML = `<div class="empty-state">Loading sources...</div>`;
+  document.getElementById("detailServers").innerHTML = `
+    <span class="skel skel-row"></span>
+    <span class="skel skel-row"></span>
+    <span class="skel skel-row"></span>`;
   document.getElementById("detailEpisodesWrap").style.display = "none";
   const epFilterEl = document.getElementById("detailEpisodeFilter");
   if (epFilterEl) epFilterEl.value = "";
@@ -1647,8 +1729,12 @@ async function loadExtensions(force = false) {
     el.innerHTML = list
       .map(
         (e) => `<div class="list-row">
-          <div class="row-info">
-            <div class="row-title">${escapeHtml(e.display_name)} <span class="badge">v${escapeHtml(e.version)} &middot; ${escapeHtml(e.type)}</span></div>
+          <div class="ext-row-left">
+            ${renderExtensionIcon(e, "md")}
+            <div class="row-info">
+              <div class="row-title">${escapeHtml(e.display_name)} <span class="badge">v${escapeHtml(e.version)} &middot; ${escapeHtml(e.type)}</span></div>
+              <div class="row-sub">${escapeHtml(e.value)}</div>
+            </div>
           </div>
           <button class="${e.installed ? "danger-btn" : "primary-btn"}" onclick='toggleExtension(${JSON.stringify(e.value)}, ${!e.installed}, ${JSON.stringify(e.display_name)})'>
             ${e.installed ? "Uninstall" : "Install"}
@@ -1751,6 +1837,7 @@ document.addEventListener("keydown", (e) => {
       document.getElementById("tvModeBtn").textContent = "TV: ON";
     }
   } catch {}
+  await refreshAuthState();
   const startTab = window.__INITIAL_TAB__ || tabFromPath(window.location.pathname);
   navigate(startTab, false);
 })();
@@ -2169,4 +2256,394 @@ async function unhideChannel(url) {
   showToast("Channel restored");
   await openHiddenChannelsModal();
   if (state.currentTab === "tv") loadChannels(false);
+}
+
+
+// ── v2.0.0 Auth, Email OTP Verification & Admin Dashboard (with Admin OTP Gate) ─
+
+async function refreshAuthState() {
+  try {
+    const { user } = await api("/api/auth/me");
+    state.currentUser = user || null;
+  } catch {
+    state.currentUser = null;
+  }
+  updateAuthNavbar();
+}
+
+function updateAuthNavbar() {
+  const u = state.currentUser;
+  const loginBtn = document.getElementById("authLoginNavBtn");
+  const regBtn = document.getElementById("authRegisterNavBtn");
+  const pill = document.getElementById("authUserPill");
+  const logoutBtn = document.getElementById("authLogoutNavBtn");
+  const adminBtn = document.getElementById("adminDashNavBtn");
+
+  if (u) {
+    if (loginBtn) loginBtn.style.display = "none";
+    if (regBtn) regBtn.style.display = "none";
+    if (pill) {
+      pill.style.display = "inline-flex";
+      pill.textContent = u.name || u.email;
+    }
+    if (logoutBtn) logoutBtn.style.display = "inline-flex";
+    if (adminBtn) adminBtn.style.display = u.is_default_admin ? "inline-flex" : "none";
+  } else {
+    if (loginBtn) loginBtn.style.display = "inline-flex";
+    if (regBtn) regBtn.style.display = "inline-flex";
+    if (pill) pill.style.display = "none";
+    if (logoutBtn) logoutBtn.style.display = "none";
+    if (adminBtn) adminBtn.style.display = "none";
+  }
+}
+
+function _setAuthAlert(id, msg, isSuccess = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!msg) {
+    el.style.display = "none";
+    return;
+  }
+  el.textContent = msg;
+  el.classList.toggle("success", isSuccess);
+  el.style.display = "block";
+}
+
+async function submitRegister() {
+  const name = document.getElementById("regName").value.trim();
+  const email = document.getElementById("regEmail").value.trim();
+  const password = document.getElementById("regPassword").value;
+  const btn = document.getElementById("regSubmitBtn");
+  _setAuthAlert("regError", "");
+  if (btn) { btn.disabled = true; btn.textContent = "Sending OTP..."; }
+  try {
+    const res = await api("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ name, email, password }),
+    });
+    state.pendingVerifyEmail = res.email || email;
+    document.getElementById("verifyEmailInput").value = state.pendingVerifyEmail;
+    document.getElementById("verifyEmailDisplay").textContent = state.pendingVerifyEmail;
+    document.getElementById("verifyOtpInput").value = "";
+    _setAuthAlert(
+      "verifyError",
+      res.otp_delivered
+        ? "OTP sent to your email! Enter the 6-digit code below."
+        : `Account created. OTP dispatch note: ${res.otp_warning || "check OTP service logs"}.`,
+      res.otp_delivered
+    );
+    navigate("verify-email", true);
+  } catch (err) {
+    _setAuthAlert("regError", err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Register & Send OTP"; }
+  }
+}
+
+async function submitVerifyEmailOtp() {
+  const email = document.getElementById("verifyEmailInput").value.trim() || state.pendingVerifyEmail;
+  const otp = document.getElementById("verifyOtpInput").value.trim();
+  const btn = document.getElementById("verifySubmitBtn");
+  _setAuthAlert("verifyError", "");
+  if (btn) { btn.disabled = true; btn.textContent = "Verifying..."; }
+  try {
+    const res = await api("/api/auth/verify-otp", {
+      method: "POST",
+      body: JSON.stringify({ email, otp }),
+    });
+    state.currentUser = res.user;
+    updateAuthNavbar();
+    showToast("Email verified! You are now signed in.");
+    navigate("home", true);
+  } catch (err) {
+    _setAuthAlert("verifyError", err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Verify Email"; }
+  }
+}
+
+async function resendEmailOtp() {
+  const email = document.getElementById("verifyEmailInput").value.trim() || state.pendingVerifyEmail;
+  if (!email) return showToast("Enter your email first");
+  try {
+    const res = await api("/api/auth/resend-otp", { method: "POST", body: JSON.stringify({ email }) });
+    _setAuthAlert(
+      "verifyError",
+      res.otp_delivered ? "A fresh OTP has been sent to your email." : `OTP service warning: ${res.otp_warning}`,
+      res.otp_delivered
+    );
+  } catch (err) {
+    _setAuthAlert("verifyError", err.message);
+  }
+}
+
+async function submitLogin() {
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  const btn = document.getElementById("loginSubmitBtn");
+  _setAuthAlert("loginError", "");
+  if (btn) { btn.disabled = true; btn.textContent = "Signing in..."; }
+  try {
+    const resp = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      if (data.needs_verification) {
+        state.pendingVerifyEmail = data.email || email;
+        document.getElementById("verifyEmailInput").value = state.pendingVerifyEmail;
+        document.getElementById("verifyEmailDisplay").textContent = state.pendingVerifyEmail;
+        _setAuthAlert("verifyError", data.error || "Please verify your email OTP.");
+        navigate("verify-email", true);
+        return;
+      }
+      throw new Error(data.error || "Sign in failed");
+    }
+    state.currentUser = data.user;
+    clearClientContentCache();
+    updateAuthNavbar();
+    showToast(`Welcome back, ${data.user?.name || "User"}!`);
+    navigate("home", true);
+  } catch (err) {
+    _setAuthAlert("loginError", err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Sign In"; }
+  }
+}
+
+async function logoutUser() {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+  } catch {}
+  state.currentUser = null;
+  clearClientContentCache();
+  try { sessionStorage.removeItem("iptvmine_last_detail"); } catch {}
+  updateAuthNavbar();
+  showToast("Signed out");
+  if (state.currentTab === "admin") navigate("home", true);
+}
+
+// ── Admin Dashboard Flow (Click Button -> Auto-Send OTP to Default Admin Email -> Unlock) ─
+
+function openAdminDashboardFlow() {
+  navigate("admin", true);
+}
+
+async function initAdminPage() {
+  await refreshAuthState();
+  const u = state.currentUser;
+  const gate = document.getElementById("adminOtpGate");
+  const content = document.getElementById("adminDashboardContent");
+
+  if (!u || !u.is_default_admin) {
+    if (gate) gate.style.display = "none";
+    if (content) content.style.display = "none";
+    showToast("Sign in with the default administrator email to access the Admin Dashboard.");
+    navigate("login", true);
+    return;
+  }
+
+  if (u.admin_otp_verified) {
+    gate.style.display = "none";
+    content.style.display = "block";
+    loadAdminDashboard();
+  } else {
+    content.style.display = "none";
+    gate.style.display = "block";
+    document.getElementById("adminOtpInput").value = "";
+    await requestAdminOtp(false);
+  }
+}
+
+async function requestAdminOtp(isResend = false) {
+  _setAuthAlert("adminOtpError", "Sending Admin OTP to default admin email...", true);
+  try {
+    const res = await api("/api/admin/request-otp", { method: "POST" });
+    document.getElementById("adminOtpGateDesc").textContent = `A 6-digit Admin OTP was dispatched to ${res.email}. Enter it below to unlock the dashboard.`;
+    _setAuthAlert(
+      "adminOtpError",
+      res.otp_delivered
+        ? (isResend ? "New Admin OTP sent!" : "Admin OTP sent! Check your inbox.")
+        : `Admin OTP generated (delivery note: ${res.otp_warning || "check OTP service"}).`,
+      res.otp_delivered
+    );
+  } catch (err) {
+    _setAuthAlert("adminOtpError", err.message);
+  }
+}
+
+async function submitAdminOtp() {
+  const otp = document.getElementById("adminOtpInput").value.trim();
+  const btn = document.getElementById("adminOtpVerifyBtn");
+  _setAuthAlert("adminOtpError", "");
+  if (btn) { btn.disabled = true; btn.textContent = "Verifying..."; }
+  try {
+    const res = await api("/api/admin/verify-otp", { method: "POST", body: JSON.stringify({ otp }) });
+    state.currentUser = res.user;
+    updateAuthNavbar();
+    document.getElementById("adminOtpGate").style.display = "none";
+    document.getElementById("adminDashboardContent").style.display = "block";
+    showToast("Admin Dashboard unlocked!");
+    loadAdminDashboard();
+  } catch (err) {
+    _setAuthAlert("adminOtpError", err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Verify & Open Admin Dashboard"; }
+  }
+}
+
+function switchAdminSubTab(sub) {
+  state.adminSubTab = sub;
+  ["users", "visitors", "audit"].forEach((k) => {
+    const panel = document.getElementById(`adminSub-${k}`);
+    const btn = document.getElementById(`adminTabBtn-${k}`);
+    if (panel) panel.style.display = k === sub ? "block" : "none";
+    if (btn) btn.classList.toggle("active", k === sub);
+  });
+  if (sub === "users") loadAdminUsers();
+  else if (sub === "visitors") loadAdminVisitorLogs();
+  else if (sub === "audit") loadAdminAuditLogs();
+}
+
+function _fmtTs(ts) {
+  if (!ts) return "—";
+  try { return new Date(ts * 1000).toLocaleString(); } catch { return "—"; }
+}
+
+async function loadAdminDashboard() {
+  try {
+    const { stats, admin_email } = await api("/api/admin/overview");
+    const hdr = document.getElementById("adminHeaderEmail");
+    if (hdr) hdr.textContent = `Signed in as Administrator: ${admin_email}`;
+    const el = document.getElementById("adminOverviewStats");
+    if (el) {
+      el.innerHTML = `
+        <div class="stat-card"><div class="stat-val">${stats.total_users}</div><div class="stat-label">Registered Users (${stats.verified_users} verified)</div></div>
+        <div class="stat-card"><div class="stat-val">${stats.unique_ips}</div><div class="stat-label">Unique Visitor IPs</div></div>
+        <div class="stat-card"><div class="stat-val">${stats.visits_24h}</div><div class="stat-label">Visits (Last 24h)</div></div>
+        <div class="stat-card"><div class="stat-val">${stats.total_visits}</div><div class="stat-label">Total Page Visits (${stats.guest_visits} guest)</div></div>`;
+    }
+    switchAdminSubTab(state.adminSubTab || "users");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadAdminUsers() {
+  const tbody = document.getElementById("adminUsersTbody");
+  if (!tbody) return;
+  const q = (document.getElementById("adminUserSearch")?.value || "").trim();
+  try {
+    const { users } = await api(`/api/admin/users?q=${encodeURIComponent(q)}`);
+    if (!users.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center;padding:20px;">No users found.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = users
+      .map((u) => `<tr>
+        <td><strong>${escapeHtml(u.name)}</strong><div class="muted" style="font-size:0.82rem;">${escapeHtml(u.email)}</div></td>
+        <td><span class="badge" style="margin-left:0;">${escapeHtml(u.role.toUpperCase())}</span></td>
+        <td>
+          <span class="badge" style="margin-left:0;">${u.is_verified ? "VERIFIED" : "UNVERIFIED"}</span>
+          <span class="badge">${u.is_active ? "ACTIVE" : "SUSPENDED"}</span>
+        </td>
+        <td>${escapeHtml(u.last_ip || "—")}<div class="muted" style="font-size:0.8rem;">${escapeHtml(u.last_location || "")}</div></td>
+        <td>
+          <div class="row-actions">
+            ${!u.is_verified ? `<button class="ghost-btn" onclick="adminUpdateUser(${u.id}, {is_verified: true})">Verify</button>` : ""}
+            <button class="ghost-btn" onclick="adminUpdateUser(${u.id}, {is_active: ${u.is_active ? "false" : "true"}})">${u.is_active ? "Suspend" : "Activate"}</button>
+            <button class="danger-btn" onclick="adminDeleteUser(${u.id}, ${safeJsonAttr(u.email)})">Delete</button>
+          </div>
+        </td>
+      </tr>`)
+      .join("");
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+async function adminUpdateUser(id, body) {
+  try {
+    await api(`/api/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+    showToast("User updated");
+    loadAdminUsers();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function adminDeleteUser(id, email) {
+  if (!confirm(`Delete user ${email}?`)) return;
+  try {
+    await api(`/api/admin/users/${id}`, { method: "DELETE" });
+    showToast("User deleted");
+    loadAdminUsers();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadAdminVisitorLogs() {
+  const tbody = document.getElementById("adminVisitorLogsTbody");
+  if (!tbody) return;
+  const q = (document.getElementById("adminLogSearch")?.value || "").trim();
+  try {
+    const { logs } = await api(`/api/admin/logs?q=${encodeURIComponent(q)}`);
+    if (!logs.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">No visitor logs yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = logs
+      .map((l) => {
+        const loc = [l.city, l.region, l.country].filter(Boolean).join(", ") || "Unknown";
+        return `<tr>
+          <td style="white-space:nowrap;font-size:0.82rem;">${escapeHtml(_fmtTs(l.created_at))}</td>
+          <td><code>${escapeHtml(l.ip)}</code></td>
+          <td>${escapeHtml(loc)}${l.isp ? `<div class="muted" style="font-size:0.78rem;">${escapeHtml(l.isp)}</div>` : ""}</td>
+          <td><code>${escapeHtml(l.method)} ${escapeHtml(l.path)}</code></td>
+          <td>${l.user_email ? escapeHtml(l.user_email) : `<span class="badge" style="margin-left:0;">GUEST</span>`}</td>
+          <td class="muted" style="font-size:0.78rem;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(l.user_agent)}">${escapeHtml(l.user_agent)}</td>
+        </tr>`;
+      })
+      .join("");
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+async function clearAdminVisitorLogs() {
+  if (!confirm("Clear all visitor logs?")) return;
+  try {
+    await api("/api/admin/logs", { method: "DELETE" });
+    showToast("Visitor logs cleared");
+    loadAdminDashboard();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function loadAdminAuditLogs() {
+  const tbody = document.getElementById("adminAuditLogsTbody");
+  if (!tbody) return;
+  try {
+    const { audit } = await api("/api/admin/audit");
+    if (!audit.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">No audit logs yet.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = audit
+      .map((a) => `<tr>
+        <td style="white-space:nowrap;font-size:0.82rem;">${escapeHtml(_fmtTs(a.created_at))}</td>
+        <td><span class="badge" style="margin-left:0;">${escapeHtml(a.action)}</span></td>
+        <td>${escapeHtml(a.actor_email || "—")}</td>
+        <td>${escapeHtml(a.target || "—")}</td>
+        <td><code>${escapeHtml(a.ip || "—")}</code></td>
+        <td class="muted" style="font-size:0.82rem;">${escapeHtml(a.details || "")}</td>
+      </tr>`)
+      .join("");
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">${escapeHtml(err.message)}</td></tr>`;
+  }
 }

@@ -1204,3 +1204,176 @@ html[data-theme="light"] .top-bar {
 @media (min-width: 1920px) {
   .poster-grid-portal { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px; }
 }
+
+/* Auth Pages, OTP Inputs & Admin Control Panel (v2.0.0) */
+.auth-card {
+  max-width: 440px;
+  margin: 36px auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 28px;
+}
+.auth-card h1 { margin: 0 0 8px; font-size: 1.5rem; }
+.auth-submit-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 11px 16px;
+  margin-top: 8px;
+}
+.auth-switch {
+  text-align: center;
+  margin-top: 16px;
+  font-size: 0.9rem;
+}
+.auth-switch a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.auth-alert {
+  padding: 10px 12px;
+  border-radius: 9px;
+  margin: 10px 0;
+  font-size: 0.88rem;
+  background: rgba(239, 83, 80, 0.14);
+  border: 1px solid rgba(239, 83, 80, 0.45);
+  color: var(--danger);
+}
+.auth-alert.success {
+  background: rgba(38, 166, 154, 0.14);
+  border-color: rgba(38, 166, 154, 0.45);
+  color: var(--accent);
+}
+.otp-input {
+  text-align: center;
+  font-size: 1.45rem;
+  letter-spacing: 0.45em;
+  font-weight: 700;
+}
+.admin-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(245, 197, 24, 0.55);
+  background: rgba(245, 197, 24, 0.16);
+  color: #f5c518;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.admin-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.admin-table th, .admin-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.admin-table th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Shimmer Skeleton Loader for Detail Page (v2.0.3) */
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skel {
+  display: inline-block;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, rgba(255, 255, 255, 0.08) 50%, var(--surface-2) 75%);
+  background-size: 800px 100%;
+  animation: shimmer 1.3s ease-in-out infinite;
+}
+[data-theme="light"] .skel {
+  background: linear-gradient(90deg, #e5e7eb 25%, #f3f4f6 50%, #e5e7eb 75%);
+  background-size: 800px 100%;
+}
+.skel-pill { height: 24px; width: 82px; border-radius: 999px; }
+.skel-line { display: block; height: 14px; width: 100%; margin-bottom: 8px; }
+.skel-line.short { width: 62%; }
+.skel-row { display: block; height: 62px; width: 100%; border-radius: 12px; margin-bottom: 10px; }
+.skel-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; }
+
+/* Unique Per-Extension Icons (v2.0.4) */
+.ext-row-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.ext-icon-wrap {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ext-bg, var(--surface-2));
+  color: var(--ext-fg, var(--accent));
+  border: 1px solid color-mix(in srgb, var(--ext-fg, var(--accent)) 45%, transparent);
+  overflow: hidden;
+}
+.ext-icon-wrap.sm {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.ext-icon-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 2;
+  background: var(--ext-bg, var(--surface-2));
+}
+.ext-icon-fallback {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.ext-icon-svg {
+  width: 16px;
+  height: 16px;
+}
+.ext-icon-wrap.sm .ext-icon-svg {
+  width: 12px;
+  height: 12px;
+}
+.ext-icon-initials {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin-top: 1px;
+}
+.ext-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
