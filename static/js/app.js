@@ -108,6 +108,8 @@ const state = {
   currentUser: null,
   pendingVerifyEmail: "",
   adminSubTab: "users",
+  autoNext: true,
+  hudHideTimer: null,
   extTab: "installed",
   tvGroup: "All",
   movieProviderUrl: "",
@@ -425,7 +427,10 @@ function renderPosterCard(m, providerUrl, scraperValue) {
     scraperValue,
   });
   return `<div class="poster-card" tabindex="0" onclick='openMovieDetail(${payload.replace(/'/g, "&#39;")})'>
-    <img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(m.image || "")}" alt="${escapeHtml(cleanText(m.title))}" onerror="this.style.opacity=0.2" />
+    <div class="poster-media">
+      <img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(m.image || "")}" alt="${escapeHtml(cleanText(m.title))}" onerror="this.style.opacity=0.2" />
+      <div class="poster-hover-play" aria-hidden="true">${ICON_PLAY}</div>
+    </div>
     <div class="poster-title" title="${escapeHtml(cleanText(m.title))}">${escapeHtml(cleanText(m.title))}</div>
   </div>`;
 }
@@ -688,7 +693,17 @@ async function searchMovies() {
 
 // ── Dedicated Movie / Series Detail Page & Download System ──────────────────
 
+let _detailReqSeq = 0;
+
+function _cleanCardTitle(raw) {
+  return cleanText(raw || "")
+    .replace(/\b(DS4K|WEB-DL|WEBRip|HDRip|HQ-HDTC|HDTC|BluRay|1080p|720p|480p|2160p|4K|Dual Audio|Hindi|Tamil|Telugu|Marathi|English|\[.*?\]|\|.*$).*$/i, "")
+    .replace(/[\s•–—-]+$/, "")
+    .trim() || cleanText(raw || "");
+}
+
 async function openMovieDetail(item, forceRefresh = false) {
+  const detailSeq = ++_detailReqSeq;
   state.currentDetail = { ...item, meta: null };
   try {
     sessionStorage.setItem("iptvmine_last_detail", JSON.stringify({
@@ -760,11 +775,17 @@ async function openMovieDetail(item, forceRefresh = false) {
           }
           return d;
         });
+    if (detailSeq !== _detailReqSeq) return;
     state.currentDetail.meta = meta || {};
-    const displayTitle = cleanText(meta.title || item.title);
+    const cardClean = _cleanCardTitle(item.title || "");
+    const metaClean = cleanText(meta.title || "").trim();
+    const titlesDiffer = Boolean(cardClean && metaClean && !cardClean.toLowerCase().includes(metaClean.toLowerCase()) && !metaClean.toLowerCase().includes(cardClean.toLowerCase()));
+    const displayTitle = titlesDiffer ? cardClean : (metaClean || cardClean || "Untitled");
     document.getElementById("detailTitle").textContent = displayTitle;
     document.title = `${displayTitle} — IPTVMine Pro`;
-    if (meta.image) { posterEl.style.display = "block"; posterEl.src = meta.image; }
+    // Keep the clicked card's poster so the image doesn't suddenly swap to an old IMDb working-title poster
+    const finalPoster = item.image || meta.image || "";
+    if (finalPoster) { posterEl.style.display = "block"; posterEl.src = finalPoster; }
     document.getElementById("detailSynopsis").textContent = cleanText(meta.synopsis || "No synopsis available.");
     const heroImg = meta.background || meta.image || item.image || "";
     const heroEl = document.getElementById("detailHero");
@@ -778,8 +799,10 @@ async function openMovieDetail(item, forceRefresh = false) {
     const imdbBadge = meta.imdbRating
       ? `<span class="badge imdb-badge">${ICON_STAR}<span>IMDb ${escapeHtml(meta.imdbRating)} / 10</span></span>`
       : "";
+    const akaBadge = titlesDiffer ? `<span class="badge">IMDb Title: ${escapeHtml(metaClean)}</span>` : "";
     document.getElementById("detailBadges").innerHTML = [
       imdbBadge,
+      akaBadge,
       meta.year ? `<span class="badge">${escapeHtml(meta.year)}</span>` : "",
       meta.runtime ? `<span class="badge">${escapeHtml(meta.runtime)}</span>` : "",
       meta.type ? `<span class="badge">${escapeHtml(meta.type.toUpperCase())}</span>` : "",
@@ -992,32 +1015,59 @@ function _extractEpisodeNum(title, fallbackIdx) {
   return m ? Number(m[1]) : fallbackIdx + 1;
 }
 
+function _formatBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (!b || b <= 0) return "";
+  if (b >= 1073741824) return `${(b / 1073741824).toFixed(2)} GB`;
+  return `${Math.round(b / 1048576)} MB`;
+}
+
+function _cleanEpisodeDisplayTitle(rawTitle, epNum, officialTitle) {
+  let base = cleanText(rawTitle || `Episode ${epNum}`).trim();
+  // Strip noisy .mkv/.mp4 filenames if present
+  const seM = base.match(/S0*(\d+)[ ._-]*E0*(\d+)/i);
+  if (/\.(mkv|mp4|avi|webm)/i.test(base)) {
+    base = seM ? `Episode ${Number(seM[2])} • S${String(Number(seM[1])).padStart(2, "0")}E${String(Number(seM[2])).padStart(2, "0")}` : `Episode ${epNum}`;
+  }
+  const off = cleanText(officialTitle || "").trim();
+  const isGenericOfficial = !off || /^episode\s*\d+$/i.test(off);
+  if (!isGenericOfficial && !base.toLowerCase().includes(off.toLowerCase())) {
+    return `${base} — ${off}`;
+  }
+  return base;
+}
+
 function renderEpisodeRows(episodes, seasonLabel = "") {
-  const epMetaMap = state.currentDetail?.meta?.episodeMeta || {};
+  const meta = state.currentDetail?.meta || {};
+  const epMetaMap = meta.episodeMeta || {};
+  const fallbackShots = (meta.screenshots || []).filter((u) => typeof u === "string" && u.startsWith("http"));
+  const fallbackBackdrop = meta.background || meta.image || state.currentDetail?.image || "";
   const sMatch = String(seasonLabel || "").match(/season\s*0*(\d+)|s0*(\d+)/i);
   const seasonNum = sMatch ? Number(sMatch[1] || sMatch[2]) : null;
-  const showTitle = cleanText(state.currentDetail?.meta?.title || state.currentDetail?.title || "");
+  const showTitle = cleanText(meta.title || state.currentDetail?.title || "");
 
   const normalized = episodes.map((ep, i) => {
     const rawTitle = cleanText(ep.title || `Episode ${i + 1}`);
     const epNum = _extractEpisodeNum(rawTitle, i);
     const official = (seasonNum && epMetaMap[`s${seasonNum}e${epNum}`]) || epMetaMap[`e${epNum}`] || null;
-    const displayTitle = official?.title && !rawTitle.toLowerCase().includes(official.title.toLowerCase())
-      ? `${rawTitle} — ${official.title}`
-      : rawTitle;
+    const displayTitle = _cleanEpisodeDisplayTitle(rawTitle, epNum, official?.title || "");
+    const thumb = official?.thumbnail || (fallbackShots.length ? fallbackShots[i % fallbackShots.length] : fallbackBackdrop);
+    const sizeText = _formatBytes(ep.size);
+    const subParts = [cleanText(seasonLabel || "").replace(/\s*\(\d+\s*episodes\)/i, "").trim(), sizeText].filter(Boolean);
     return {
       epNum,
+      epBadge: `E${String(epNum).padStart(2, "0")}`,
       title: displayTitle,
       overview: official?.overview || "",
-      thumbnail: official?.thumbnail || "",
+      thumbnail: thumb || fallbackBackdrop || "",
+      fallbackThumb: fallbackBackdrop || "",
       link: ep.link,
       type: ep.type || "series",
-      sub: cleanText(seasonLabel || ""),
-      fullTitle: `${showTitle} - ${rawTitle}`,
+      sub: subParts.join(" • "),
+      fullTitle: `${showTitle} - ${displayTitle}`,
     };
   });
 
-  // Sort naturally by episode number (Episode 1, 2, ..., 10)
   normalized.sort((a, b) => a.epNum - b.epNum);
   state.currentDetailEpisodes = normalized.map((ep, idx) => ({ ...ep, idx }));
   state.episodeQueue = state.currentDetailEpisodes.map((ep) => ({
@@ -1028,6 +1078,16 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
   const countEl = document.getElementById("detailEpisodeCount");
   if (countEl) countEl.textContent = String(state.currentDetailEpisodes.length);
   filterDetailEpisodes();
+}
+
+function fallbackEpisodeThumb(img) {
+  const fb = img.dataset.fallback || "";
+  if (fb && img.src !== fb) {
+    img.dataset.fallback = "";
+    img.src = fb;
+  } else {
+    img.remove();
+  }
 }
 
 function filterDetailEpisodes() {
@@ -1041,18 +1101,66 @@ function filterDetailEpisodes() {
   list.innerHTML = rows
     .map((ep) => `<div class="list-row episode-row">
       <div class="episode-row-left">
-        ${ep.thumbnail ? `<img class="episode-thumb" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(ep.thumbnail)}" alt="" onerror="this.remove()" />` : ""}
-        <div class="row-info">
+        <div class="episode-thumb-box" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>
+          ${ep.thumbnail ? `<img class="episode-thumb-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(ep.thumbnail)}" data-fallback="${escapeHtml(ep.fallbackThumb || "")}" alt="" onerror="fallbackEpisodeThumb(this)" />` : ""}
+          <span class="episode-thumb-badge">${escapeHtml(ep.epBadge)}</span>
+          <span class="episode-thumb-play" aria-hidden="true">${ICON_PLAY}</span>
+        </div>
+        <div class="row-info episode-info">
           <div class="row-title">${escapeHtml(ep.title)}</div>
-          ${ep.overview ? `<div class="row-sub episode-overview">${escapeHtml(ep.overview)}</div>` : (ep.sub ? `<div class="row-sub">${escapeHtml(ep.sub)}</div>` : "")}
+          ${ep.overview ? `<div class="row-sub episode-overview">${escapeHtml(ep.overview)}</div>` : ""}
+          ${ep.sub ? `<div class="row-sub episode-meta-line">${escapeHtml(ep.sub)}</div>` : ""}
         </div>
       </div>
-      <div class="row-actions">
+      <div class="row-actions episode-actions">
         <button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>${ICON_DOWNLOAD}<span>Download</span></button>
         <button class="primary-btn" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>${ICON_PLAY}<span>Play</span></button>
       </div>
     </div>`)
     .join("");
+}
+
+async function _tryAutoExpandPackLink(packLink, seasonLabel) {
+  const packKey = `zippack::${state.currentDetail?.providerUrl || ""}::${state.currentDetail?.scraperValue || ""}::${packLink}`;
+  const hit = uiCache.episodes.get(packKey);
+  if (hit && Date.now() - hit.at < UI_CACHE_TTL_MS && Array.isArray(hit.data) && hit.data.length > 1) {
+    renderEpisodeRows(hit.data, seasonLabel);
+    return true;
+  }
+  try {
+    const res = await api("/api/movies/resolve-stream", {
+      method: "POST",
+      body: JSON.stringify({
+        provider_url: state.currentDetail.providerUrl,
+        scraper: state.currentDetail.scraperValue,
+        link: packLink,
+        type: "series",
+        meta: state.currentDetail.meta,
+      }),
+    });
+    const streams = res?.streams || [];
+    const zipSrv = streams.find(_isZipStream);
+    if (!zipSrv) return false;
+
+    const zRes = await api("/api/zip/inspect", {
+      method: "POST",
+      body: JSON.stringify({ url: zipSrv.link, headers: zipSrv.headers || {} }),
+    });
+    const entries = zRes?.entries || [];
+    if (entries.length > 1) {
+      const epList = entries.map((e) => ({
+        title: e.title,
+        link: e.stream_url,
+        downloadUrl: e.download_url,
+        type: "series",
+        isDirectProxy: true,
+      }));
+      uiCache.episodes.set(packKey, { data: epList, at: Date.now() });
+      renderEpisodeRows(epList, `${seasonLabel || "Season Pack"} (${entries.length} episodes)`);
+      return true;
+    }
+  } catch {}
+  return false;
 }
 
 async function renderSelectedSeason(serverIdx) {
@@ -1069,13 +1177,31 @@ async function renderSelectedSeason(serverIdx) {
   const dLinks = (srv.directLinks || []).filter((d) => d && d.link);
   const epLink = (srv.episodesLink || "").trim();
 
-  if (dLinks.length > 0 && (!epLink || dLinks.length > 1)) {
+  // Case 1: Already has multiple individual episode links
+  if (dLinks.length > 1) {
     renderEpisodeRows(dLinks, srv.title || "");
     return;
   }
 
+  // Case 2: Has episodesLink -> fetch from extension; if <= 1 returned, auto-expand ZIP pack
   if (epLink) {
     await loadServerEpisodes(serverIdx, dLinks);
+    if (state.currentDetailEpisodes.length === 1 && state.currentDetailEpisodes[0]?.link) {
+      const singleLink = state.currentDetailEpisodes[0].link;
+      list.innerHTML = `<span class="skel skel-row"></span><span class="skel skel-row"></span><span class="skel skel-row"></span>`;
+      const expanded = await _tryAutoExpandPackLink(singleLink, srv.title || "");
+      if (!expanded) renderEpisodeRows(state.currentDetailEpisodes, srv.title || "");
+    }
+    return;
+  }
+
+  // Case 3: Single directLink (very often a .zip season pack!) -> auto-expand all episodes immediately!
+  if (dLinks.length === 1) {
+    list.innerHTML = `<span class="skel skel-row"></span><span class="skel skel-row"></span><span class="skel skel-row"></span>`;
+    const expanded = await _tryAutoExpandPackLink(dLinks[0].link, srv.title || "");
+    if (!expanded) {
+      renderEpisodeRows(dLinks, srv.title || "");
+    }
     return;
   }
 
@@ -1167,12 +1293,71 @@ function resolveAndPlayServer(serverIdx) {
   resolveDirectLink(dl.link, state.currentDetail.meta?.title || state.currentDetail.title, dl.type || state.currentDetail.meta?.type || "movie");
 }
 
+
+function _isZipStream(s) {
+  if (!s) return false;
+  if (s.is_zip_pack) return true;
+  const u = decodeURIComponent(String(s.link || "")).toLowerCase();
+  return u.includes(".zip") || /\bpack\b/i.test(String(s.server || ""));
+}
+
+async function expandZipPackIntoDetail(zipStream, showTitle) {
+  const overlay = document.getElementById("resolvingOverlay");
+  const statusEl = document.getElementById("resolvingStatusText");
+  if (overlay) overlay.style.display = "flex";
+  if (statusEl) statusEl.textContent = "Reading episodes inside season ZIP pack (instant Range scan)...";
+  try {
+    const res = await api("/api/zip/inspect", {
+      method: "POST",
+      body: JSON.stringify({ url: zipStream.link, headers: zipStream.headers || {} }),
+    });
+    const entries = res.entries || [];
+    if (!entries.length) {
+      showToast(res.error || "No video episodes found inside this ZIP pack.");
+      return false;
+    }
+    const wrap = document.getElementById("detailEpisodesWrap");
+    if (wrap) wrap.style.display = "block";
+    const epList = entries.map((e) => ({
+      title: e.title,
+      filename: e.filename || "",
+      size: e.size || 0,
+      link: e.stream_url,
+      downloadUrl: e.download_url,
+      type: "series",
+      isDirectProxy: true,
+    }));
+    renderEpisodeRows(epList, `ZIP Season Pack (${entries.length} episodes)`);
+    showToast(`Found all ${entries.length} episodes inside the season pack!`);
+    wrap?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return true;
+  } catch (err) {
+    showToast(`ZIP pack read failed: ${err.message}`);
+    return false;
+  } finally {
+    if (overlay) overlay.style.display = "none";
+  }
+}
+
 async function resolveDirectLink(link, title, mediaType) {
   const overlay = document.getElementById("resolvingOverlay");
   const statusEl = document.getElementById("resolvingStatusText");
   overlay.style.display = "flex";
   statusEl.textContent = "Probing live servers & filtering dead links...";
   try {
+    if (String(link || "").startsWith("/api/zip/stream")) {
+      const tcLink = link + (link.includes("?") ? "&" : "?") + "transcode=1";
+      openPlayer(title, "ZIP Pack Stream", [
+        { server: "Direct Stream", link, headers: {}, alreadyProxied: true },
+        { server: "Browser Compatible (MP4)", link: tcLink, headers: {}, alreadyProxied: true },
+      ], mediaType, {
+        poster: state.currentDetail?.meta?.image || state.currentDetail?.image || "",
+        provider_url: state.currentDetail?.providerUrl || "",
+        scraper_value: state.currentDetail?.scraperValue || "",
+        meta_link: state.currentDetail?.link || "",
+      });
+      return;
+    }
     if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
       openPlayer(title, "Direct Stream", [{ server: "Direct", link, headers: {} }], mediaType, {
         poster: state.currentDetail?.meta?.image || state.currentDetail?.image || "",
@@ -1196,8 +1381,14 @@ async function resolveDirectLink(link, title, mediaType) {
       showToast(res.error || "No playable streams found");
       return;
     }
+    const zipSrv = res.streams.find(_isZipStream);
+    const nonZip = res.streams.filter((s) => !_isZipStream(s));
+    if (zipSrv && (!nonZip.length || /pack|season/i.test(title || ""))) {
+      const expanded = await expandZipPackIntoDetail(zipSrv, title);
+      if (expanded) return;
+    }
     if (res.is_fallback) showToast(`Auto-switched to ${res.server_title}`);
-    openPlayer(title, res.server_title || "", res.streams, mediaType, {
+    openPlayer(title, res.server_title || "", nonZip.length ? nonZip : res.streams, mediaType, {
       poster: state.currentDetail.meta?.image || state.currentDetail.image || "",
       provider_url: state.currentDetail.providerUrl,
       scraper_value: state.currentDetail.scraperValue,
@@ -1217,6 +1408,10 @@ async function resolveForDownload(link, title, mediaType) {
   statusEl.textContent = "Fetching download mirrors...";
   try {
     let streams = [];
+    if (String(link || "").startsWith("/api/zip/stream")) {
+      window.location.href = link + (link.includes("?") ? "&" : "?") + "download=1";
+      return;
+    }
     if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
       streams = [{ server: "Direct File", link, headers: {} }];
     } else {
@@ -1342,6 +1537,8 @@ function playStreamIndex(index) {
   const video = document.getElementById("videoPlayer");
   const errEl = document.getElementById("playerError");
   errEl.style.display = "none";
+  state._transcodeStartOffset = 0;
+  setCinemaBuffering(true, "Loading stream...");
 
   if (state.hls) {
     state.hls.destroy();
@@ -1351,11 +1548,19 @@ function playStreamIndex(index) {
   state.currentStreamUrl = s.link;
   const prevBtn = document.getElementById("prevEpBtn");
   const nextBtn = document.getElementById("nextEpBtn");
+  const autoBtn = document.getElementById("autoNextToggleBtn");
+  const topEpBtn = document.getElementById("topEpisodesBtn");
+  const botEpBtn = document.getElementById("bottomEpisodesBtn");
   const hasQueue = state.episodeQueue.length > 1 && state.episodeIndex >= 0;
   if (prevBtn) prevBtn.style.display = hasQueue && state.episodeIndex > 0 ? "inline-flex" : "none";
   if (nextBtn) nextBtn.style.display = hasQueue && state.episodeIndex + 1 < state.episodeQueue.length ? "inline-flex" : "none";
+  if (autoBtn) { autoBtn.style.display = hasQueue ? "inline-flex" : "none"; autoBtn.classList.toggle("active", state.autoNext); }
+  if (topEpBtn) topEpBtn.style.display = hasQueue ? "inline-flex" : "none";
+  if (botEpBtn) botEpBtn.style.display = hasQueue ? "inline-flex" : "none";
+  bindCinemaPlayerEvents();
+  pokePlayerHud();
   video.onended = () => {
-    if (state.episodeQueue.length > 1 && state.episodeIndex >= 0 && state.episodeIndex + 1 < state.episodeQueue.length) {
+    if (state.autoNext && state.episodeQueue.length > 1 && state.episodeIndex >= 0 && state.episodeIndex + 1 < state.episodeQueue.length) {
       showToast("Playing next episode...");
       playAdjacentEpisode(1);
     }
@@ -1364,13 +1569,14 @@ function playStreamIndex(index) {
   video.onerror = null;
   video.onloadedmetadata = null;
 
-  const proxied = proxyUrl(s.link, s.headers || {});
+  const proxied = (s.alreadyProxied || String(s.link || "").startsWith("/api/")) ? s.link : proxyUrl(s.link, s.headers || {});
   const isHls = s.link.toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
   const serverLabel = s.server || `Server ${index + 1}`;
   let failedOnce = false;
 
   const handlePlaybackFailure = (reason) => {
     if (failedOnce) return;
+    setCinemaBuffering(false);
     failedOnce = true;
     clearTimeout(state.playerFallbackTimer);
     if (index + 1 < state.playerStreams.length) {
@@ -1446,7 +1652,6 @@ function playStreamIndex(index) {
     }
   });
   clearInterval(state.historyTimer);
-  clearTimeout(state.playerFallbackTimer);
   state.historyTimer = setInterval(() => savePlaybackHistory(s.link), 10000);
   savePlaybackHistory(s.link);
 }
@@ -1479,6 +1684,7 @@ function savePlaybackHistory(streamUrl) {
 function closePlayer() {
   const video = document.getElementById("videoPlayer");
   clearInterval(state.historyTimer);
+  clearTimeout(state.playerFallbackTimer);
   if (state.hls) {
     state.hls.destroy();
     state.hls = null;
@@ -1488,6 +1694,10 @@ function closePlayer() {
   video.load();
   clearSubtitles(true);
   document.getElementById("subtitlePanel").style.display = "none";
+  const epDr = document.getElementById("playerEpisodesDrawer");
+  if (epDr) epDr.style.display = "none";
+  clearTimeout(state.hudHideTimer);
+  setCinemaBuffering(false);
   document.getElementById("playerModal").style.display = "none";
 }
 
@@ -1846,7 +2056,46 @@ document.addEventListener("keydown", (e) => {
 function seekPlayer(deltaSec) {
   const v = document.getElementById("videoPlayer");
   if (!v) return;
-  v.currentTime = Math.max(0, Math.min(v.duration || Number.MAX_SAFE_INTEGER, (v.currentTime || 0) + deltaSec));
+  const curSrc = v.currentSrc || v.src || "";
+
+  // Handle ffmpeg transcoded pipe streams via server-side ?start= seeking
+  if (curSrc.includes("transcode=1")) {
+    const baseOffset = Number(state._transcodeStartOffset || 0);
+    const targetSec = Math.max(0, Math.floor(baseOffset + (v.currentTime || 0) + deltaSec));
+    state._transcodeStartOffset = targetSec;
+    const u = new URL(curSrc, window.location.origin);
+    u.searchParams.set("start", String(targetSec));
+    setCinemaBuffering(true, `Seeking to ${_fmtPlayerClock(targetSec)}...`);
+    v.src = u.pathname + u.search;
+    v.play().catch(() => {});
+    pokePlayerHud();
+    return;
+  }
+
+  // Live / non-seekable stream guard (prevents browser from restarting at 0:00)
+  const hasSeekable = v.seekable && v.seekable.length > 0;
+  if (!isFinite(v.duration) && !hasSeekable) {
+    showToast("Seeking is not supported on this live stream");
+    return;
+  }
+
+  const minT = hasSeekable ? v.seekable.start(0) : 0;
+  const maxT = isFinite(v.duration) && v.duration > 0
+    ? Math.max(minT, v.duration - 0.5)
+    : (hasSeekable ? v.seekable.end(v.seekable.length - 1) : 0);
+
+  if (maxT <= minT) {
+    showToast("Stream is still buffering — try seeking in a moment");
+    return;
+  }
+
+  const nextTime = Math.max(minT, Math.min(maxT, (v.currentTime || 0) + deltaSec));
+  if (typeof v.fastSeek === "function" && Math.abs(deltaSec) >= 10 && !state.hls) {
+    try { v.currentTime = nextTime; } catch { v.fastSeek(nextTime); }
+  } else {
+    v.currentTime = nextTime;
+  }
+  pokePlayerHud();
 }
 
 function setPlayerSpeed(rate) {
@@ -2646,4 +2895,172 @@ async function loadAdminAuditLogs() {
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="6" class="muted">${escapeHtml(err.message)}</td></tr>`;
   }
+}
+
+
+// ── v2.3.0 Cinema Full-Bleed OTT Player HUD Controller ──────────────────────
+
+function setCinemaBuffering(active, text = "Loading stream...") {
+  const modal = document.getElementById("playerModal");
+  const el = document.getElementById("cinemaBuffering");
+  const txt = document.getElementById("cinemaBufferingText");
+  if (modal) modal.classList.toggle("is-buffering", Boolean(active));
+  if (el) el.style.display = active ? "flex" : "none";
+  if (txt && text) txt.textContent = text;
+}
+
+function _fmtPlayerClock(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  return `${m}:${String(rem).padStart(2, "0")}`;
+}
+
+function pokePlayerHud() {
+  const modal = document.getElementById("playerModal");
+  if (!modal || modal.style.display === "none") return;
+  modal.classList.remove("hud-hidden");
+  clearTimeout(state.hudHideTimer);
+  const video = document.getElementById("videoPlayer");
+  if (video && !video.paused) {
+    state.hudHideTimer = setTimeout(() => {
+      const subOpen = document.getElementById("subtitlePanel")?.style.display !== "none";
+      const epOpen = document.getElementById("playerEpisodesDrawer")?.style.display !== "none";
+      if (!subOpen && !epOpen && video && !video.paused) {
+        modal.classList.add("hud-hidden");
+      }
+    }, 3200);
+  }
+}
+
+function _syncCinemaPlayIcons() {
+  const v = document.getElementById("videoPlayer");
+  const paused = !v || v.paused;
+  const playSvg = '<polygon points="6,4 20,12 6,20"/>';
+  const pauseSvg = '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
+  const btn = document.getElementById("cinemaPlayBtn");
+  const cIcon = document.getElementById("cinemaCenterIcon");
+  if (btn) btn.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">${paused ? playSvg : pauseSvg}</svg>`;
+  if (cIcon) cIcon.innerHTML = paused ? playSvg : pauseSvg;
+  const modal = document.getElementById("playerModal");
+  if (modal) modal.classList.toggle("is-paused", paused);
+}
+
+function toggleVideoPlayPause() {
+  const v = document.getElementById("videoPlayer");
+  if (!v) return;
+  if (v.paused) v.play().catch(() => {});
+  else v.pause();
+  _syncCinemaPlayIcons();
+  pokePlayerHud();
+}
+
+function toggleMute() {
+  const v = document.getElementById("videoPlayer");
+  if (!v) return;
+  v.muted = !v.muted;
+  const volEl = document.getElementById("cinemaVolRange");
+  if (volEl) volEl.value = v.muted ? "0" : String(v.volume);
+}
+
+function setPlayerVolume(val) {
+  const v = document.getElementById("videoPlayer");
+  if (!v) return;
+  const n = Math.max(0, Math.min(1, Number(val)));
+  v.volume = n;
+  v.muted = n === 0;
+}
+
+function onCinemaSeekInput(val) {
+  const v = document.getElementById("videoPlayer");
+  if (!v || !v.duration) return;
+  v.currentTime = (Number(val) / 1000) * v.duration;
+  pokePlayerHud();
+}
+
+function seekFromBarClick(e) {
+  const wrap = document.getElementById("cinemaSeekWrap");
+  const v = document.getElementById("videoPlayer");
+  if (!wrap || !v || !v.duration) return;
+  const rect = wrap.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  v.currentTime = ratio * v.duration;
+  pokePlayerHud();
+}
+
+function toggleAutoNext() {
+  state.autoNext = !state.autoNext;
+  const btn = document.getElementById("autoNextToggleBtn");
+  if (btn) btn.classList.toggle("active", state.autoNext);
+  showToast(state.autoNext ? "Auto Next enabled" : "Auto Next disabled");
+}
+
+function togglePlayerEpisodesDrawer() {
+  const drawer = document.getElementById("playerEpisodesDrawer");
+  const list = document.getElementById("playerEpisodesList");
+  if (!drawer || !list) return;
+  const show = drawer.style.display === "none";
+  drawer.style.display = show ? "block" : "none";
+  if (show) {
+    list.innerHTML = (state.episodeQueue || [])
+      .map((ep, i) => `<div class="list-row ${i === state.episodeIndex ? "active-ep-row" : ""}" onclick="playQueuedEpisode(${i})">
+        <div class="row-info"><div class="row-title">${escapeHtml(ep.title)}</div></div>
+        <button class="primary-btn">${i === state.episodeIndex ? "Playing" : "Play"}</button>
+      </div>`)
+      .join("");
+  }
+}
+
+function playQueuedEpisode(idx) {
+  const ep = state.episodeQueue[idx];
+  if (!ep) return;
+  state.episodeIndex = idx;
+  const drawer = document.getElementById("playerEpisodesDrawer");
+  if (drawer) drawer.style.display = "none";
+  closePlayer();
+  resolveDirectLink(ep.link, ep.title, ep.type || "series");
+}
+
+let _cinemaBound = false;
+function bindCinemaPlayerEvents() {
+  const v = document.getElementById("videoPlayer");
+  if (!v || _cinemaBound) {
+    _syncCinemaPlayIcons();
+    return;
+  }
+  _cinemaBound = true;
+  const updateProgress = () => {
+    const cur = (state._transcodeStartOffset || 0) + (v.currentTime || 0);
+    const dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    const curEl = document.getElementById("cinemaCurTime");
+    const durEl = document.getElementById("cinemaDurTime");
+    const fill = document.getElementById("cinemaSeekFill");
+    const range = document.getElementById("cinemaSeekRange");
+    const bufEl = document.getElementById("cinemaSeekBuffered");
+    if (curEl) curEl.textContent = _fmtPlayerClock(cur);
+    if (durEl) durEl.textContent = dur ? _fmtPlayerClock(dur) : "LIVE";
+    if (dur > 0) {
+      const pct = Math.min(100, (cur / dur) * 100);
+      if (fill) fill.style.width = `${pct}%`;
+      if (range) range.value = String(Math.round(pct * 10));
+      if (bufEl && v.buffered && v.buffered.length) {
+        const bEnd = v.buffered.end(v.buffered.length - 1);
+        bufEl.style.width = `${Math.min(100, (bEnd / dur) * 100)}%`;
+      }
+    }
+  };
+  v.addEventListener("timeupdate", updateProgress);
+  v.addEventListener("progress", updateProgress);
+  v.addEventListener("loadedmetadata", updateProgress);
+  v.addEventListener("loadstart", () => setCinemaBuffering(true, "Loading stream..."));
+  v.addEventListener("waiting", () => setCinemaBuffering(true, "Buffering..."));
+  v.addEventListener("stalled", () => setCinemaBuffering(true, "Buffering..."));
+  v.addEventListener("canplay", () => setCinemaBuffering(false));
+  v.addEventListener("playing", () => { setCinemaBuffering(false); _syncCinemaPlayIcons(); pokePlayerHud(); });
+  v.addEventListener("error", () => setCinemaBuffering(false));
+  v.addEventListener("play", () => { _syncCinemaPlayIcons(); pokePlayerHud(); });
+  v.addEventListener("pause", () => { setCinemaBuffering(false); _syncCinemaPlayIcons(); pokePlayerHud(); });
+  _syncCinemaPlayIcons();
 }
