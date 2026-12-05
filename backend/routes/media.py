@@ -5,7 +5,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
-from backend.core import subtitles
+from backend.core import remote_zip, subtitles
 
 bp = Blueprint("media", __name__)
 
@@ -195,3 +195,193 @@ def api_download():
             upstream.close()
 
     return Response(stream_with_context(generate()), status=upstream.status_code, headers=resp_headers)
+
+
+@bp.route("/api/zip/inspect", methods=["POST", "GET"])
+def api_zip_inspect():
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        url = (data.get("url") or "").strip()
+        headers = data.get("headers") or {}
+    else:
+        url = (request.args.get("url") or "").strip()
+        headers = {}
+    if not url.lower().startswith(("http://", "https://")):
+        return jsonify({"error": "Invalid ZIP URL"}), 400
+    try:
+        entries = remote_zip.list_remote_zip_videos(url, headers=headers)
+        hdr_param = f"&headers={urllib.parse.quote(json.dumps(headers))}" if headers else ""
+        out = []
+        for e in entries:
+            enc_u = urllib.parse.quote(url, safe="")
+            enc_e = urllib.parse.quote(e["entry"], safe="")
+            out.append({
+                **e,
+                "stream_url": f"/api/zip/stream?url={enc_u}&entry={enc_e}{hdr_param}",
+                "download_url": f"/api/zip/stream?url={enc_u}&entry={enc_e}&download=1{hdr_param}",
+            })
+        return jsonify({"entries": out, "count": len(out)})
+    except Exception as exc:
+        return jsonify({"entries": [], "error": str(exc)}), 502
+
+
+@bp.route("/api/zip/stream", methods=["GET", "HEAD"])
+def api_zip_stream():
+    url = (request.args.get("url") or "").strip()
+    entry_name = (request.args.get("entry") or "").strip()
+    as_download = request.args.get("download") == "1"
+    do_transcode = request.args.get("transcode") == "1"
+    start_sec = max(0.0, float(request.args.get("start", "0") or 0))
+    if not url.lower().startswith(("http://", "https://")) or not entry_name:
+        return jsonify({"error": "url and entry are required"}), 400
+
+    hdrs = {"User-Agent": CHROME_UA, "Accept": "*/*"}
+    raw_hdrs = request.args.get("headers")
+    if raw_hdrs:
+        try:
+            parsed = json.loads(raw_hdrs)
+            if isinstance(parsed, dict):
+                for k, v in parsed.items():
+                    if k and v:
+                        hdrs[str(k)] = str(v)
+        except Exception:
+            pass
+
+    try:
+        entries = remote_zip.list_remote_zip_videos(url, headers=hdrs)
+    except Exception as exc:
+        return jsonify({"error": f"Failed to read remote ZIP: {exc}"}), 502
+
+    target = next((e for e in entries if e["entry"] == entry_name), None)
+    if not target:
+        return jsonify({"error": "Episode not found inside remote ZIP"}), 404
+
+    file_size = int(target["size"])
+    mime = remote_zip.guess_video_mime(target["filename"])
+    safe_fname = re.sub(r'[\\/:*?"<>|]+', "_", target["filename"]).strip(" ._") or "episode.mkv"
+
+    base_headers = {
+        "Content-Type": mime,
+        "Accept-Ranges": "bytes",
+        "Access-Control-Allow-Origin": "*",
+    }
+    if as_download:
+        base_headers["Content-Disposition"] = f'attachment; filename="{safe_fname}"'
+
+    if request.method == "HEAD":
+        base_headers["Content-Length"] = str(file_size)
+        return Response(status=200, headers=base_headers)
+
+    # Optional on-the-fly ffmpeg remux/transcode to fragmented MP4+AAC for HEVC/AC3 MKV streams in browsers
+    if do_transcode and not as_download and target.get("stored") and target.get("data_offset", -1) >= 0:
+        import shutil as _shutil, subprocess as _sp
+        ffmpeg_bin = _shutil.which("ffmpeg")
+        if ffmpeg_bin:
+            data_offset = int(target["data_offset"])
+            up_hdrs = dict(hdrs)
+            up_hdrs["Range"] = f"bytes={data_offset}-{data_offset + file_size - 1}"
+            upstream = _proxy_session.get(url, headers=up_hdrs, stream=True, timeout=25, allow_redirects=True)
+            cmd = [
+                ffmpeg_bin, "-loglevel", "error", "-i", "pipe:0",
+                *(["-ss", f"{start_sec:.2f}"] if start_sec > 0.5 else []),
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-ac", "2", "-b:a", "128k",
+                "-movflags", "frag_keyframe+empty_moov+faststart",
+                "-f", "mp4", "pipe:1",
+            ]
+            proc = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.DEVNULL)
+
+            import threading as _th
+            def _feed():
+                try:
+                    for chunk in upstream.iter_content(chunk_size=65536):
+                        if not chunk or proc.poll() is not None:
+                            break
+                        proc.stdin.write(chunk)
+                except Exception:
+                    pass
+                finally:
+                    try: proc.stdin.close()
+                    except Exception: pass
+                    upstream.close()
+
+            _th.Thread(target=_feed, daemon=True).start()
+
+            def _gen_mp4():
+                try:
+                    while True:
+                        out = proc.stdout.read(65536)
+                        if not out:
+                            break
+                        yield out
+                finally:
+                    try: proc.kill()
+                    except Exception: pass
+
+            return Response(
+                stream_with_context(_gen_mp4()),
+                status=200,
+                content_type="video/mp4",
+                headers={"Access-Control-Allow-Origin": "*"},
+            )
+
+    # Fast zero-copy HTTP Range slicing for uncompressed ZIP_STORED video entries!
+    if target.get("stored") and target.get("data_offset", -1) >= 0:
+        data_offset = int(target["data_offset"])
+        range_hdr = request.headers.get("Range", "")
+        start, end = 0, file_size - 1
+        status_code = 200
+        if range_hdr.startswith("bytes="):
+            m = re.match(r"bytes=(\d*)-(\d*)", range_hdr)
+            if m:
+                s_str, e_str = m.groups()
+                if s_str:
+                    start = int(s_str)
+                    end = int(e_str) if e_str else file_size - 1
+                elif e_str:
+                    start = max(0, file_size - int(e_str))
+                    end = file_size - 1
+                start = max(0, min(start, file_size - 1))
+                end = max(start, min(end, file_size - 1))
+                status_code = 206
+
+        length = end - start + 1
+        up_hdrs = dict(hdrs)
+        up_hdrs["Range"] = f"bytes={data_offset + start}-{data_offset + end}"
+        upstream = _proxy_session.get(url, headers=up_hdrs, stream=True, timeout=25, allow_redirects=True)
+
+        resp_headers = dict(base_headers)
+        resp_headers["Content-Length"] = str(length)
+        if status_code == 206:
+            resp_headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
+
+        def generate():
+            remaining = length
+            try:
+                for chunk in upstream.iter_content(chunk_size=65536):
+                    if not chunk or remaining <= 0:
+                        break
+                    if len(chunk) > remaining:
+                        yield chunk[:remaining]
+                        remaining = 0
+                    else:
+                        yield chunk
+                        remaining -= len(chunk)
+            finally:
+                upstream.close()
+
+        return Response(stream_with_context(generate()), status=status_code, headers=resp_headers)
+
+    # Fallback for compressed (ZIP_DEFLATED) entries
+    import zipfile as _zf
+    def gen_deflated():
+        rf = remote_zip.HttpRangeFile(url, headers=hdrs, session=_proxy_session)
+        with _zf.ZipFile(rf, "r") as zf:
+            with zf.open(entry_name, "r") as fp:
+                while True:
+                    chunk = fp.read(65536)
+                    if not chunk:
+                        break
+                    yield chunk
+
+    return Response(stream_with_context(gen_deflated()), status=200, headers=base_headers)

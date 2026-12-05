@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template
+from flask import Blueprint, Response, render_template
 
 bp = Blueprint("pages", __name__)
 
@@ -54,3 +54,14 @@ def page_verify_email():
 @bp.route("/admin")
 def page_admin():
     return render_template("base.html", initial_tab="admin")
+
+
+@bp.route("/favicon.ico")
+def favicon():
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        '<rect width="64" height="64" rx="16" fill="#00897b"/>'
+        '<polygon points="24,18 48,32 24,46" fill="#ffffff"/>'
+        '</svg>'
+    )
+    return Response(svg, status=200, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})

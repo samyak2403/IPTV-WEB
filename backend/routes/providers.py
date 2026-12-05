@@ -14,7 +14,7 @@ def api_health():
     return jsonify({
         "status": "ok",
         "app": "IPTVMine Pro Web",
-        "version": "2.0.5-flask",
+        "version": "2.3.5-flask",
         "node_available": bool(shutil.which("node")),
     })
 
