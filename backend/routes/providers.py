@@ -14,7 +14,7 @@ def api_health():
     return jsonify({
         "status": "ok",
         "app": "IPTVMine Pro Web",
-        "version": "2.4.1-flask",
+        "version": "2.5.4-flask",
         "node_available": bool(shutil.which("node")),
     })
 
@@ -23,51 +23,55 @@ def api_health():
 def api_stats():
     owner = security.get_owner_key()
     return jsonify({
-        "providers": len(database.list_providers(active_only=True)),
+        "providers": len(database.list_providers(active_only=True, owner_key=owner)),
         "favorites": len(database.list_channel_favorites(owner_key=owner)),
         "history": len(database.list_watch_history(limit=100, owner_key=owner)),
         "bookmarks": len(database.list_bookmarks(owner_key=owner)),
-        "extensions": len(database.get_installed_extensions()),
+        "extensions": len(database.get_installed_extensions(owner_key=owner)),
     })
 
 
 @bp.route("/api/settings", methods=["GET", "POST"])
 def api_settings():
+    owner = security.get_owner_key()
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
         for k, v in data.items():
-            database.set_setting(str(k), str(v))
+            database.set_setting(str(k), str(v), owner_key=owner)
         if "dns_mode" in data or "custom_doh_url" in data:
             dns_resolver.clear_dns_cache()
-    return jsonify({"settings": database.get_all_settings()})
+    return jsonify({"settings": database.get_all_settings(owner_key=owner)})
 
 
 @bp.route("/api/dns", methods=["GET", "POST"])
 def api_dns():
+    owner = security.get_owner_key()
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
         if "mode" in data:
-            database.set_setting("dns_mode", str(data["mode"]))
+            database.set_setting("dns_mode", str(data["mode"]), owner_key=owner)
         if "custom_url" in data:
-            database.set_setting("custom_doh_url", str(data["custom_url"]))
+            database.set_setting("custom_doh_url", str(data["custom_url"]), owner_key=owner)
         dns_resolver.clear_dns_cache()
     return jsonify({
-        "mode": database.get_setting("dns_mode", "cloudflare"),
-        "custom_url": database.get_setting("custom_doh_url", ""),
+        "mode": database.get_setting("dns_mode", "cloudflare", owner_key=owner),
+        "custom_url": database.get_setting("custom_doh_url", "", owner_key=owner),
         "modes": list(dns_resolver.DOH_MODES.values()),
     })
 
 
 @bp.route("/api/dns/test", methods=["POST"])
 def api_dns_test():
+    owner = security.get_owner_key()
     data = request.get_json(silent=True) or {}
-    mode = data.get("mode") or database.get_setting("dns_mode", "cloudflare")
-    custom_url = data.get("custom_url") or database.get_setting("custom_doh_url", "")
+    mode = data.get("mode") or database.get_setting("dns_mode", "cloudflare", owner_key=owner)
+    custom_url = data.get("custom_url") or database.get_setting("custom_doh_url", "", owner_key=owner)
     return jsonify(dns_resolver.test_dns(mode, custom_url))
 
 
 @bp.route("/api/providers", methods=["GET", "POST"])
 def api_providers():
+    owner = security.get_owner_key()
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
         url = (data.get("url") or "").strip()
@@ -83,24 +87,25 @@ def api_providers():
                 ptype = "VIDEO"
             else:
                 ptype = "VEGA"
-        prov = database.add_provider(name=name, url=url, provider_type=ptype, user_agent=data.get("user_agent", ""))
+        prov = database.add_provider(name=name, url=url, provider_type=ptype, user_agent=data.get("user_agent", ""), owner_key=owner)
         m3u_parser.clear_playlist_cache()
         vega_runner.clear_api_cache()
         return jsonify({"provider": prov}), 201
 
     ptype = request.args.get("type")
-    return jsonify({"providers": database.list_providers(provider_type=ptype)})
+    return jsonify({"providers": database.list_providers(provider_type=ptype, owner_key=owner)})
 
 
 @bp.route("/api/providers/<int:provider_id>", methods=["PATCH", "DELETE"])
 def api_provider_detail(provider_id: int):
+    owner = security.get_owner_key()
     if request.method == "DELETE":
-        ok = database.delete_provider(provider_id)
+        ok = database.delete_provider(provider_id, owner_key=owner)
         m3u_parser.clear_playlist_cache()
         vega_runner.clear_api_cache()
         return jsonify({"deleted": ok})
     data = request.get_json(silent=True) or {}
-    updated = database.update_provider(provider_id, data)
+    updated = database.update_provider(provider_id, data, owner_key=owner)
     m3u_parser.clear_playlist_cache()
     vega_runner.clear_api_cache()
     if not updated:
@@ -119,13 +124,14 @@ def api_upload_m3u():
     safe_name = "".join(c if c.isalnum() or c in "._-" else "_" for c in f.filename)
     saved_path = os.path.join(upload_dir, safe_name)
     f.save(saved_path)
-    prov = database.add_provider(name=name or safe_name, url=f"file://{saved_path}", provider_type="IPTV")
+    prov = database.add_provider(name=name or safe_name, url=f"file://{saved_path}", provider_type="IPTV", owner_key=security.get_owner_key())
     m3u_parser.clear_playlist_cache()
     return jsonify({"provider": prov}), 201
 
 
 @bp.route("/api/extensions", methods=["GET", "POST"])
 def api_extensions():
+    owner = security.get_owner_key()
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
         value = (data.get("value") or "").strip()
@@ -133,16 +139,16 @@ def api_extensions():
             return jsonify({"error": "Extension value is required"}), 400
         installed = bool(data.get("installed", True))
         display_name = (data.get("display_name") or "").strip()
-        database.set_extension_installed(value, installed, display_name)
+        database.set_extension_installed(value, installed, display_name, owner_key=owner)
         vega_runner.clear_api_cache()
-        return jsonify({"installed": database.get_installed_extensions()})
+        return jsonify({"installed": database.get_installed_extensions(owner_key=owner)})
 
-    vega_providers = database.list_providers(provider_type="VEGA", active_only=True)
-    selected_url = request.args.get("provider_url") or database.get_setting("selected_vega_provider", "")
+    vega_providers = database.list_providers(provider_type="VEGA", active_only=True, owner_key=owner)
+    selected_url = request.args.get("provider_url") or database.get_setting("selected_vega_provider", "", owner_key=owner)
     if not selected_url and vega_providers:
         selected_url = vega_providers[0]["url"]
 
-    installed_set = set(database.get_installed_extensions())
+    installed_set = set(database.get_installed_extensions(owner_key=owner))
     manifest = []
     error = None
     if selected_url:

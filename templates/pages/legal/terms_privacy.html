@@ -1,0 +1,123 @@
+        <!-- TERMS OF SERVICE & PRIVACY POLICY PAGE (Distinct Indigo-Violet Theme + Animations) -->
+        <section class="tab-panel legal-page" id="tab-terms">
+          <div class="legal-progress-track" aria-hidden="true">
+            <div class="legal-progress-bar" id="legalProgressBar"></div>
+          </div>
+
+          <div class="legal-hero">
+            <div class="legal-aurora" aria-hidden="true"></div>
+            <div class="legal-hero-content">
+              <div class="legal-hero-top">
+                <button class="legal-back-btn" onclick="navigate('home')">
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                  <span>Back to Home</span>
+                </button>
+                <span class="legal-updated-pill">Effective December 2026</span>
+              </div>
+              <h1 class="legal-title">Terms of Service &amp; Privacy Policy</h1>
+              <p class="legal-subtitle">Clear, plain-language rules for how IPTVMine Pro Web operates, how your sessions and account data are protected, and your responsibilities when adding media sources.</p>
+
+              <div class="legal-tabs" role="tablist" aria-label="Legal Sections">
+                <button class="legal-tab active" id="legalTabBtn-tos" role="tab" aria-selected="true" onclick="switchLegalTab('tos')">Terms of Service</button>
+                <button class="legal-tab" id="legalTabBtn-privacy" role="tab" aria-selected="false" onclick="switchLegalTab('privacy')">Privacy Policy</button>
+                <button class="legal-tab" id="legalTabBtn-content" role="tab" aria-selected="false" onclick="switchLegalTab('content')">Content &amp; Security Notice</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 1: Terms of Service -->
+          <div class="legal-panel active" id="legalPanel-tos">
+            <div class="legal-grid">
+              <article class="legal-card legal-reveal" style="--delay:0.04s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </div>
+                <h2>1. Role of the Application</h2>
+                <p>IPTVMine Pro Web is a browser-based media player and playlist organizer. The application itself does not host, upload, store, or distribute video files, television channels, or third-party streams. All playlists, URLs, and extensions are added and managed independently by each user.</p>
+              </article>
+
+              <article class="legal-card legal-reveal" style="--delay:0.10s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                </div>
+                <h2>2. Acceptable &amp; Lawful Use</h2>
+                <p>You agree to use IPTVMine Pro Web only with media streams, M3U playlists, and extensions that you are legally authorized to access in your jurisdiction. You are solely responsible for the sources you configure and the content you stream or download.</p>
+              </article>
+
+              <article class="legal-card legal-reveal" style="--delay:0.16s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </div>
+                <h2>3. Accounts &amp; OTP Verification</h2>
+                <p>Browsing public pages does not require registration. If you create an account, you must provide a valid email address and complete one-time password (OTP) verification. Keep your password confidential; administrators may suspend accounts that abuse the service or attempt unauthorized access.</p>
+              </article>
+
+              <article class="legal-card legal-reveal" style="--delay:0.22s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                </div>
+                <h2>4. Availability &amp; Warranty</h2>
+                <p>The platform is provided on an "as-is" and "as-available" basis without warranties of uninterrupted playback or third-party stream uptime. External stream availability, subtitles, and metadata depend on their respective providers.</p>
+              </article>
+            </div>
+          </div>
+
+          <!-- Panel 2: Privacy Policy -->
+          <div class="legal-panel" id="legalPanel-privacy" style="display:none;">
+            <div class="legal-grid">
+              <article class="legal-card legal-reveal" style="--delay:0.04s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                </div>
+                <h2>1. Per-Device &amp; Per-Account Isolation</h2>
+                <p>Your watch history, bookmarks, favorite channels, custom channel groups, settings, and added providers are isolated strictly to your signed-in account or your browser's unique session identifier (<code>HttpOnly</code> cookie + <code>X-Client-Id</code>). Other visitors never see your personal library.</p>
+              </article>
+
+              <article class="legal-card legal-reveal" style="--delay:0.10s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                </div>
+                <h2>2. Server Access &amp; Security Logs</h2>
+                <p>Like standard web servers, IPTVMine Pro Web records basic request telemetry—including IP address, approximate GeoIP region/city, requested path, browser user agent, and timestamp—for uptime monitoring, abuse prevention, and administrator security auditing.</p>
+              </article>
+
+              <article class="legal-card legal-reveal" style="--delay:0.16s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                </div>
+                <h2>3. Email &amp; Password Protection</h2>
+                <p>Passwords are never stored in plain text—they are salted and hashed with PBKDF2-HMAC-SHA256. Verification OTP codes are stored as SHA-256 hashes with a 10-minute expiration and dispatched through our transactional email provider solely for verification and login security.</p>
+              </article>
+
+              <article class="legal-card legal-reveal" style="--delay:0.22s;">
+                <div class="legal-card-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                </div>
+                <h2>4. Your Data Controls</h2>
+                <p>You can clear your watch history, export or import your own settings as JSON, or remove providers and bookmarks at any time from Settings or History. To request full account deletion, contact the site administrator.</p>
+              </article>
+            </div>
+          </div>
+
+          <!-- Panel 3: Content & Security Notice -->
+          <div class="legal-panel" id="legalPanel-content" style="display:none;">
+            <div class="legal-accordion-list">
+              <details class="legal-accordion legal-reveal" style="--delay:0.04s;" open>
+                <summary>Does IPTVMine Pro Web host any movies, series, or TV channels?</summary>
+                <p>No. IPTVMine Pro Web is strictly a playback and playlist interface. It proxies or streams only the URLs that you explicitly configure in your personal Providers list.</p>
+              </details>
+              <details class="legal-accordion legal-reveal" style="--delay:0.10s;">
+                <summary>How does the built-in stream proxy handle requests?</summary>
+                <p>The server-side proxy forwards HTTP Range and HLS requests in memory without saving video files to disk, enabling CORS-safe playback and subtitle conversion in standard web browsers.</p>
+              </details>
+              <details class="legal-accordion legal-reveal" style="--delay:0.16s;">
+                <summary>How are third-party metadata (IMDb ratings, trailers, stills) fetched?</summary>
+                <p>Public title metadata, ratings, stills, and official YouTube trailer embeds are fetched from public metadata catalogs to enrich your detail pages and are cached temporarily to keep browsing fast.</p>
+              </details>
+              <details class="legal-accordion legal-reveal" style="--delay:0.22s;">
+                <summary>How is the Admin Dashboard protected?</summary>
+                <p>Administrator controls are hidden from standard users and protected by two-factor authentication: sign-in with the configured administrator email plus a time-limited 6-digit Admin OTP verified on the server.</p>
+              </details>
+            </div>
+          </div>
+        </section>

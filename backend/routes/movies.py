@@ -11,13 +11,13 @@ def api_movies_home():
     """Multi-scraper fallback Home feed (per-user cache isolation)."""
     owner = security.get_owner_key()
     force = request.args.get("refresh") == "1"
-    vega_providers = database.list_providers(provider_type="VEGA", active_only=True)
+    vega_providers = database.list_providers(provider_type="VEGA", active_only=True, owner_key=owner)
     if not vega_providers:
         return jsonify({"rows": [], "scraper": None, "error": "Add a Vega Movies provider in Settings."})
 
-    selected_url = database.get_setting("selected_vega_provider", "")
+    selected_url = database.get_setting("selected_vega_provider", "", owner_key=owner)
     provider = next((p for p in vega_providers if p["url"] == selected_url), vega_providers[0])
-    installed = set(database.get_installed_extensions())
+    installed = set(database.get_installed_extensions(owner_key=owner))
     if not installed:
         return jsonify({"rows": [], "scraper": None, "error": "Install at least one extension in Settings > Extensions."})
 
@@ -162,10 +162,10 @@ def api_global_search():
 
     # 1. Search installed VOD extensions (movies & series) in parallel
     matched_movies = []
-    vega_providers = database.list_providers(provider_type="VEGA", active_only=True)
-    installed = set(database.get_installed_extensions())
+    vega_providers = database.list_providers(provider_type="VEGA", active_only=True, owner_key=owner)
+    installed = set(database.get_installed_extensions(owner_key=owner))
     if vega_providers and installed and len(raw_q) >= 2:
-        selected_url = database.get_setting("selected_vega_provider", "")
+        selected_url = database.get_setting("selected_vega_provider", "", owner_key=owner)
         provider = next((p for p in vega_providers if p["url"] == selected_url), vega_providers[0])
         try:
             manifest = vega_runner.fetch_manifest(provider["url"])
@@ -198,7 +198,7 @@ def api_global_search():
                         pass
 
     # 2. Search Live TV channels, direct videos, history & bookmarks
-    iptv_providers = database.list_providers(provider_type="IPTV", active_only=True)
+    iptv_providers = database.list_providers(provider_type="IPTV", active_only=True, owner_key=owner)
     matched_channels = []
     for prov in iptv_providers:
         try:
@@ -206,7 +206,7 @@ def api_global_search():
             matched_channels.extend([c for c in chs if q in c["name"].lower() or q in c["group"].lower()])
         except Exception:
             pass
-    videos = [p for p in database.list_providers(provider_type="VIDEO", active_only=True) if q in p["name"].lower()]
+    videos = [p for p in database.list_providers(provider_type="VIDEO", active_only=True, owner_key=owner) if q in p["name"].lower()]
     hist = [h for h in database.list_watch_history(limit=50, owner_key=owner) if q in h["title"].lower()]
     bms = [b for b in database.list_bookmarks(owner_key=owner) if q in b["title"].lower()]
     return jsonify({

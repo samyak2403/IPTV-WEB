@@ -13,7 +13,7 @@ def api_channels():
     group_filter = (request.args.get("group") or "").strip()
     q = (request.args.get("q") or "").strip().lower()
 
-    iptv_providers = database.list_providers(provider_type="IPTV", active_only=True)
+    iptv_providers = database.list_providers(provider_type="IPTV", active_only=True, owner_key=owner)
     all_channels = []
     errors = []
     for prov in iptv_providers:

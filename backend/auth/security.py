@@ -112,6 +112,9 @@ def get_owner_key() -> str:
     uid = session.get("user_id")
     if uid:
         return f"user:{uid}"
+    client_hdr = (request.headers.get("X-Client-Id") or "").strip()
+    if client_hdr and len(client_hdr) >= 12 and all(c.isalnum() or c in "-_" for c in client_hdr):
+        return f"guest:{client_hdr[:48]}"
     gid = session.get("guest_id")
     if not gid:
         gid = secrets.token_hex(16)
