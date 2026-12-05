@@ -2034,3 +2034,180 @@ h1, h2, h3, .brand-name, .detail-page-title {
   opacity: 0 !important;
   pointer-events: none;
 }
+
+/* ── v2.4.0 Full-Page Detail Layout & Complete Mobile Responsive Fixes ────── */
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+.app-shell, .main-layout, .content-area {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Remove boxed card style on /detail — seamless full-page layout */
+.detail-page-card {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+.detail-page-hero {
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  margin-bottom: 24px;
+}
+.detail-body {
+  padding: 0 !important;
+}
+
+/* Always center Resolving Overlay on viewport (never stuck mid-page!) */
+.resolving-overlay {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 95 !important;
+  border-radius: 0 !important;
+  padding: 20px;
+}
+.resolving-box {
+  max-width: 320px;
+  width: 100%;
+  text-align: center;
+}
+
+/* Fullscreen Player: always above mobile bottom nav & uses 100dvh */
+.player-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100vh;
+  height: 100dvh !important;
+  z-index: 120 !important;
+}
+.cinema-top-left {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.player-title-wrap {
+  min-width: 0;
+  overflow: hidden;
+}
+.cinema-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Mobile-First Polish (<= 768px) */
+@media (max-width: 768px) {
+  .top-bar {
+    padding: 0 10px !important;
+    gap: 6px !important;
+    width: 100%;
+    overflow: hidden;
+  }
+  .brand-mark { width: 28px; height: 28px; border-radius: 8px; }
+  .brand-name { font-size: 0.92rem !important; }
+  /* Hide desktop-only TV remote toggle on phones so navbar fits 360px with zero overflow */
+  #tvModeBtn { display: none !important; }
+  .nav-util-btn, .nav-auth-btn { padding: 6px 9px !important; font-size: 0.78rem !important; }
+  .nav-add-btn { padding: 6px 9px !important; }
+  .nav-search-pill { width: 34px !important; height: 34px !important; }
+  .user-pill { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; font-size: 0.76rem; }
+
+  /* Ensure all 5 bottom nav tabs fit evenly on narrow phones */
+  .nav-rail {
+    gap: 2px !important;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .nav-item {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    padding: 6px 2px !important;
+    font-size: 0.68rem !important;
+  }
+
+  /* Clean mobile content padding & full-bleed detail hero */
+  .content-area {
+    padding: 14px 12px 92px !important;
+  }
+  .detail-page-hero {
+    margin: 0 -12px 18px;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    padding: 18px 14px !important;
+  }
+  .detail-section-box .card-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  #detailEpisodeFilter {
+    width: 100% !important;
+  }
+
+  /* Compact mobile cinema player HUD */
+  .cinema-hud-top { padding: 12px 12px 24px !important; gap: 8px !important; }
+  .cinema-title { font-size: 0.92rem !important; }
+  .cinema-circle-btn { width: 34px !important; height: 34px !important; }
+  .cinema-hud-bottom { padding: 24px 12px calc(12px + env(safe-area-inset-bottom, 0px)) !important; }
+  .cinema-vol-wrap { display: none !important; }
+  .cinema-controls-bar { gap: 6px !important; }
+  .cinema-controls-left, .cinema-controls-right { gap: 4px !important; }
+  .cinema-select { max-width: 140px; font-size: 0.74rem !important; padding: 4px 6px !important; }
+  .cinema-icon-btn, .cinema-text-btn { padding: 5px 7px !important; font-size: 0.76rem !important; }
+}
+
+/* ── v2.4.1 Locked Fixed Top Navbar & Sidebar (Never Scrolls With Page) ───── */
+html, body {
+  overflow-x: clip !important;
+}
+.top-bar {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  z-index: 60 !important;
+}
+.main-layout {
+  padding-top: 64px;
+}
+@media (min-width: 769px) {
+  .nav-rail {
+    position: fixed !important;
+    top: 64px !important;
+    left: 0 !important;
+    bottom: 0 !important;
+    width: 216px !important;
+    height: calc(100vh - 64px) !important;
+    overflow-y: auto;
+    z-index: 50 !important;
+  }
+  .content-area {
+    margin-left: 216px !important;
+    width: calc(100% - 216px) !important;
+  }
+}
+@media (max-width: 768px) {
+  .main-layout {
+    padding-top: 58px !important;
+  }
+  .content-area {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+  .nav-rail {
+    position: fixed !important;
+    top: auto !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    z-index: 60 !important;
+  }
+}
