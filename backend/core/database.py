@@ -212,6 +212,32 @@ def init_db():
                 created_at REAL NOT NULL,
                 PRIMARY KEY (owner_key, url)
             );
+            
+            CREATE TABLE IF NOT EXISTS user_providers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_key TEXT NOT NULL,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                type TEXT NOT NULL DEFAULT 'IPTV',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                user_agent TEXT DEFAULT '',
+                created_at REAL NOT NULL,
+                UNIQUE(owner_key, url)
+            );
+            CREATE TABLE IF NOT EXISTS user_extensions (
+                owner_key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                display_name TEXT DEFAULT '',
+                installed INTEGER NOT NULL DEFAULT 1,
+                installed_at REAL NOT NULL,
+                PRIMARY KEY (owner_key, value)
+            );
+            CREATE TABLE IF NOT EXISTS user_settings (
+                owner_key TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY (owner_key, key)
+            );
             """
         )
         try:
@@ -236,101 +262,131 @@ def get_all_settings() -> dict:
         return {r["key"]: r["value"] for r in rows}
 
 
-def get_setting(key: str, default: str = "") -> str:
+def get_setting(key: str, default: str = "", owner_key: str = "global") -> str:
     with get_db() as conn:
+        if owner_key != "global":
+            row = conn.execute("SELECT value FROM user_settings WHERE owner_key = ? AND key = ?", (owner_key, key)).fetchone()
+            if row:
+                return row["value"]
+            return default
         row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else default
 
 
-def set_setting(key: str, value: str):
+def set_setting(key: str, value: str, owner_key: str = "global"):
     with get_db() as conn:
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, str(value)),
-        )
+        if owner_key != "global":
+            conn.execute(
+                "INSERT INTO user_settings (owner_key, key, value) VALUES (?, ?, ?) ON CONFLICT(owner_key, key) DO UPDATE SET value = excluded.value",
+                (owner_key, key, str(value)),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, str(value)),
+            )
 
 
-def list_providers(provider_type: str | None = None, active_only: bool = False) -> list[dict]:
-    query = "SELECT * FROM providers WHERE 1=1"
-    params = []
+def get_all_settings(owner_key: str = "global") -> dict[str, str]:
+    defaults = {
+        "dns_mode": "cloudflare",
+        "custom_doh_url": "",
+        "theme": "amoled",
+        "tv_mode": "auto",
+        "prefer_h264": "true",
+        "selected_vega_provider": "",
+    }
+    with get_db() as conn:
+        if owner_key != "global":
+            rows = conn.execute("SELECT key, value FROM user_settings WHERE owner_key = ?", (owner_key,)).fetchall()
+        else:
+            rows = conn.execute("SELECT key, value FROM settings").fetchall()
+        for r in rows:
+            defaults[r["key"]] = r["value"]
+    return defaults
+
+
+def list_providers(provider_type: str | None = None, active_only: bool = False, owner_key: str = "global") -> list[dict]:
+    query = "SELECT * FROM user_providers WHERE owner_key = ?"
+    params: list = [owner_key]
     if provider_type:
-        query += " AND UPPER(type) = UPPER(?)"
-        params.append(provider_type)
+        query += " AND UPPER(type) = ?"
+        params.append(provider_type.upper())
     if active_only:
         query += " AND is_active = 1"
-    query += " ORDER BY id ASC"
+    query += " ORDER BY created_at DESC"
     with get_db() as conn:
         rows = conn.execute(query, params).fetchall()
         return [dict(r) for r in rows]
 
 
-def add_provider(name: str, url: str, provider_type: str = "IPTV", user_agent: str = "") -> dict:
+def add_provider(name: str, url: str, provider_type: str = "IPTV", user_agent: str = "", owner_key: str = "global") -> dict:
     now = time.time()
     clean_url = url.strip()
-    clean_name = name.strip() or clean_url
-    clean_type = provider_type.strip().upper()
-    if clean_type not in ("IPTV", "VEGA", "VIDEO"):
-        clean_type = "IPTV"
+    clean_name = (name or "").strip() or clean_url
+    clean_type = (provider_type or "IPTV").upper()
     with get_db() as conn:
         conn.execute(
             """
-            INSERT INTO providers (name, url, type, is_active, user_agent, created_at)
-            VALUES (?, ?, ?, 1, ?, ?)
-            ON CONFLICT(url) DO UPDATE SET
+            INSERT INTO user_providers (owner_key, name, url, type, is_active, user_agent, created_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?)
+            ON CONFLICT(owner_key, url) DO UPDATE SET
                 name = excluded.name,
                 type = excluded.type,
                 user_agent = excluded.user_agent,
                 is_active = 1
             """,
-            (clean_name, clean_url, clean_type, user_agent.strip(), now),
+            (owner_key, clean_name, clean_url, clean_type, user_agent.strip(), now),
         )
-        row = conn.execute("SELECT * FROM providers WHERE url = ?", (clean_url,)).fetchone()
+        row = conn.execute("SELECT * FROM user_providers WHERE owner_key = ? AND url = ?", (owner_key, clean_url)).fetchone()
         return dict(row)
 
 
-def update_provider(provider_id: int, fields: dict) -> dict | None:
+def update_provider(provider_id: int, fields: dict, owner_key: str = "global") -> dict | None:
     allowed = {"name", "url", "type", "is_active", "user_agent"}
-    updates = []
-    params = []
+    updates, params = [], []
     for k, v in fields.items():
         if k in allowed:
             updates.append(f"{k} = ?")
             params.append(int(bool(v)) if k == "is_active" else v)
     if not updates:
         return None
-    params.append(provider_id)
+    params.extend([provider_id, owner_key])
     with get_db() as conn:
-        conn.execute(f"UPDATE providers SET {', '.join(updates)} WHERE id = ?", params)
-        row = conn.execute("SELECT * FROM providers WHERE id = ?", (provider_id,)).fetchone()
+        conn.execute(f"UPDATE user_providers SET {', '.join(updates)} WHERE id = ? AND owner_key = ?", params)
+        row = conn.execute("SELECT * FROM user_providers WHERE id = ? AND owner_key = ?", (provider_id, owner_key)).fetchone()
         return dict(row) if row else None
 
 
-def delete_provider(provider_id: int) -> bool:
+def delete_provider(provider_id: int, owner_key: str = "global") -> bool:
     with get_db() as conn:
-        cur = conn.execute("DELETE FROM providers WHERE id = ?", (provider_id,))
+        cur = conn.execute("DELETE FROM user_providers WHERE id = ? AND owner_key = ?", (provider_id, owner_key))
         return cur.rowcount > 0
 
 
-def get_installed_extensions() -> list[str]:
+def get_installed_extensions(owner_key: str = "global") -> list[str]:
     with get_db() as conn:
-        rows = conn.execute("SELECT value FROM extensions WHERE installed = 1 ORDER BY installed_at ASC").fetchall()
+        rows = conn.execute(
+            "SELECT value FROM user_extensions WHERE owner_key = ? AND installed = 1 ORDER BY installed_at ASC",
+            (owner_key,),
+        ).fetchall()
         return [r["value"] for r in rows]
 
 
-def set_extension_installed(value: str, installed: bool, display_name: str = ""):
+def set_extension_installed(value: str, installed: bool, display_name: str = "", owner_key: str = "global"):
     now = time.time()
     with get_db() as conn:
         if installed:
             conn.execute(
                 """
-                INSERT INTO extensions (value, display_name, installed, installed_at)
-                VALUES (?, ?, 1, ?)
-                ON CONFLICT(value) DO UPDATE SET installed = 1, display_name = COALESCE(NULLIF(excluded.display_name, ''), display_name)
+                INSERT INTO user_extensions (owner_key, value, display_name, installed, installed_at)
+                VALUES (?, ?, ?, 1, ?)
+                ON CONFLICT(owner_key, value) DO UPDATE SET installed = 1, display_name = COALESCE(NULLIF(excluded.display_name, ''), display_name)
                 """,
-                (value, display_name, now),
+                (owner_key, value, display_name, now),
             )
         else:
-            conn.execute("DELETE FROM extensions WHERE value = ?", (value,))
+            conn.execute("DELETE FROM user_extensions WHERE owner_key = ? AND value = ?", (owner_key, value))
 
 
 def list_watch_history(limit: int = 50, owner_key: str = "global") -> list[dict]:
@@ -485,9 +541,9 @@ def export_backup(owner_key: str = "global") -> dict:
     return {
         "version": "2.0.2",
         "exported_at": time.time(),
-        "settings": get_all_settings(),
-        "providers": list_providers(),
-        "extensions": get_installed_extensions(),
+        "settings": get_all_settings(owner_key=owner_key),
+        "providers": list_providers(owner_key=owner_key),
+        "extensions": get_installed_extensions(owner_key=owner_key),
         "favorites": list_channel_favorites(owner_key=owner_key),
         "bookmarks": list_bookmarks(owner_key=owner_key),
     }
@@ -496,15 +552,15 @@ def export_backup(owner_key: str = "global") -> dict:
 def import_backup(data: dict, owner_key: str = "global") -> dict:
     counts = {"providers": 0, "settings": 0, "favorites": 0, "bookmarks": 0}
     for k, v in (data.get("settings") or {}).items():
-        set_setting(str(k), str(v))
+        set_setting(str(k), str(v), owner_key=owner_key)
         counts["settings"] += 1
     for p in data.get("providers") or []:
         if p.get("url"):
-            add_provider(p.get("name", "Provider"), p["url"], p.get("type", "IPTV"), p.get("user_agent", ""))
+            add_provider(p.get("name", "Provider"), p["url"], p.get("type", "IPTV"), p.get("user_agent", ""), owner_key=owner_key)
             counts["providers"] += 1
     for ext in data.get("extensions") or []:
         if isinstance(ext, str) and ext.strip():
-            set_extension_installed(ext.strip(), True)
+            set_extension_installed(ext.strip(), True, owner_key=owner_key)
     for fav in data.get("favorites") or []:
         if fav.get("url"):
             with get_db() as conn:

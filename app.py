@@ -36,6 +36,15 @@ def create_app() -> Flask:
     def _track_visitor():
         visitor_tracker.record_visit_async()
 
+    @app.after_request
+    def _no_store_api(resp):
+        from flask import request as _req
+        if _req.path.startswith("/api/") and not _req.path.startswith(("/api/proxy", "/api/zip/stream", "/api/download")):
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private, max-age=0"
+            resp.headers["Pragma"] = "no-cache"
+            resp.headers["Vary"] = "Cookie, X-Client-Id"
+        return resp
+
     register_blueprints(app)
     return app
 
