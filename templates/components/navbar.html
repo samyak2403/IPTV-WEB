@@ -1,19 +1,37 @@
-    <!-- Top Header -->
+    <!-- Top Header (3-Zone Glass Navbar) -->
     <header class="top-bar">
-      <div class="brand" tabindex="0" onclick="navigate('home')">
-        <span class="brand-dot"></span>
-        <span>IPTVMine Pro</span>
-        <span class="brand-badge">WEB</span>
+      <div class="brand" tabindex="0" role="button" aria-label="IPTVMine Pro Home" onclick="navigate('home')">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><polygon points="7,5 19,12 7,19"/></svg>
+        </span>
+        <span class="brand-name">IPTVMine Pro</span>
       </div>
+
+      <button class="nav-search-pill" type="button" onclick="openGlobalSearch()" aria-label="Open Global Search">
+        <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <span class="nav-search-placeholder">Search movies, series, Live TV...</span>
+        <kbd class="kbd-hint">/</kbd>
+      </button>
+
       <div class="top-actions">
-        <button class="icon-btn" title="Global Search (/)" onclick="openGlobalSearch()"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Search</span></button>
-        <button class="icon-btn" id="tvModeBtn" title="Toggle TV 10ft Mode" onclick="toggleTvMode()">TV Mode</button>
-        <button class="icon-btn" id="themeBtn" title="Cycle Theme (AMOLED / Dark / Light)" onclick="cycleTheme()">AMOLED</button>
-        <button class="primary-btn" onclick="openAddProviderModal()">+ Add Provider</button>
-        <button class="admin-nav-btn" id="adminDashNavBtn" style="display:none;" onclick="openAdminDashboardFlow()">Admin Dashboard</button>
-        <button class="ghost-btn" id="authLoginNavBtn" onclick="navigate('login')">Login</button>
-        <button class="ghost-btn" id="authRegisterNavBtn" onclick="navigate('register')">Register</button>
+        <button class="icon-btn nav-util-btn" id="tvModeBtn" title="Toggle TV 10ft Mode (T)" aria-label="Toggle TV Mode" onclick="toggleTvMode()">TV</button>
+        <button class="icon-btn nav-util-btn" id="themeBtn" title="Cycle Theme (AMOLED / Dark / Light)" aria-label="Cycle Theme" onclick="cycleTheme()">AMOLED</button>
+        <button class="primary-btn nav-add-btn" title="Add IPTV or Movie Provider" onclick="openAddProviderModal()">
+          <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="hide-sm">Add</span>
+        </button>
+
+        <span class="nav-divider" aria-hidden="true"></span>
+
+        <button class="admin-nav-btn" id="adminDashNavBtn" style="display:none;" title="Open Admin Dashboard" onclick="openAdminDashboardFlow()">
+          <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span class="hide-sm">Admin</span>
+        </button>
+        <button class="ghost-btn nav-auth-btn" id="authLoginNavBtn" onclick="navigate('login')">Sign In</button>
+        <button class="ghost-btn nav-auth-btn hide-md" id="authRegisterNavBtn" onclick="navigate('register')">Register</button>
         <span class="user-pill" id="authUserPill" style="display:none;"></span>
-        <button class="danger-btn" id="authLogoutNavBtn" style="display:none;" onclick="logoutUser()">Logout</button>
+        <button class="icon-btn nav-logout-btn" id="authLogoutNavBtn" style="display:none;" title="Sign Out" aria-label="Sign Out" onclick="logoutUser()">
+          <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
       </div>
     </header>
