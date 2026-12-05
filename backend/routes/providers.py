@@ -2,6 +2,7 @@ import os
 import shutil
 from flask import Blueprint, jsonify, request
 
+from backend.auth import security
 from backend.core import database, dns_resolver, m3u_parser, vega_runner
 
 bp = Blueprint("providers", __name__)
@@ -13,18 +14,19 @@ def api_health():
     return jsonify({
         "status": "ok",
         "app": "IPTVMine Pro Web",
-        "version": "1.8.4-flask",
+        "version": "2.0.5-flask",
         "node_available": bool(shutil.which("node")),
     })
 
 
 @bp.route("/api/stats")
 def api_stats():
+    owner = security.get_owner_key()
     return jsonify({
         "providers": len(database.list_providers(active_only=True)),
-        "favorites": len(database.list_channel_favorites()),
-        "history": len(database.list_watch_history(limit=100)),
-        "bookmarks": len(database.list_bookmarks()),
+        "favorites": len(database.list_channel_favorites(owner_key=owner)),
+        "history": len(database.list_watch_history(limit=100, owner_key=owner)),
+        "bookmarks": len(database.list_bookmarks(owner_key=owner)),
         "extensions": len(database.get_installed_extensions()),
     })
 
@@ -163,13 +165,13 @@ def api_extensions():
 
 @bp.route("/api/backup/export")
 def api_backup_export():
-    return jsonify(database.export_backup())
+    return jsonify(database.export_backup(owner_key=security.get_owner_key()))
 
 
 @bp.route("/api/backup/import", methods=["POST"])
 def api_backup_import():
     data = request.get_json(silent=True) or {}
-    counts = database.import_backup(data)
+    counts = database.import_backup(data, owner_key=security.get_owner_key())
     m3u_parser.clear_playlist_cache()
     vega_runner.clear_api_cache()
     return jsonify({"imported": counts})

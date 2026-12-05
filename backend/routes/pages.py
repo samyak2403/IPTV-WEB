@@ -34,3 +34,23 @@ def page_settings():
 @bp.route("/detail")
 def page_detail():
     return render_template("base.html", initial_tab="detail")
+
+
+@bp.route("/login")
+def page_login():
+    return render_template("base.html", initial_tab="login")
+
+
+@bp.route("/register")
+def page_register():
+    return render_template("base.html", initial_tab="register")
+
+
+@bp.route("/verify-email")
+def page_verify_email():
+    return render_template("base.html", initial_tab="verify-email")
+
+
+@bp.route("/admin")
+def page_admin():
+    return render_template("base.html", initial_tab="admin")

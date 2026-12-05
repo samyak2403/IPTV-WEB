@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 
+from backend.auth import security
 from backend.core import database, imdb_meta, m3u_parser, vega_runner
 
 bp = Blueprint("movies", __name__)
@@ -7,7 +8,9 @@ bp = Blueprint("movies", __name__)
 
 @bp.route("/api/movies/home")
 def api_movies_home():
-    """Multi-scraper fallback Home feed."""
+    """Multi-scraper fallback Home feed (per-user cache isolation)."""
+    owner = security.get_owner_key()
+    force = request.args.get("refresh") == "1"
     vega_providers = database.list_providers(provider_type="VEGA", active_only=True)
     if not vega_providers:
         return jsonify({"rows": [], "scraper": None, "error": "Add a Vega Movies provider in Settings."})
@@ -24,16 +27,16 @@ def api_movies_home():
 
     for scraper in installed_scrapers:
         try:
-            cat_res = vega_runner.get_catalog(provider["url"], scraper["value"])
+            cat_res = vega_runner.get_catalog(provider["url"], scraper["value"], force_refresh=force, owner_key=owner)
             catalogs = (cat_res.get("catalog") or [])[:4]
             rows = []
             if not catalogs:
-                posts = vega_runner.get_posts(provider["url"], scraper["value"], "", 1)
+                posts = vega_runner.get_posts(provider["url"], scraper["value"], "", 1, force_refresh=force, owner_key=owner)
                 if posts:
                     rows.append({"title": "Featured", "filter": "", "items": posts[:15]})
             else:
                 for cat in catalogs:
-                    posts = vega_runner.get_posts(provider["url"], scraper["value"], cat.get("filter", ""), 1)
+                    posts = vega_runner.get_posts(provider["url"], scraper["value"], cat.get("filter", ""), 1, force_refresh=force, owner_key=owner)
                     if posts:
                         rows.append({"title": cat.get("title", "Movies"), "filter": cat.get("filter", ""), "items": posts[:15]})
             if rows:
@@ -60,7 +63,7 @@ def api_movies_catalog():
     if not provider_url or not scraper:
         return jsonify({"error": "provider_url and scraper are required"}), 400
     try:
-        res = vega_runner.get_catalog(provider_url, scraper)
+        res = vega_runner.get_catalog(provider_url, scraper, force_refresh=request.args.get("refresh") == "1", owner_key=security.get_owner_key())
         return jsonify(res)
     except Exception as exc:
         return jsonify({"catalog": [], "genres": [], "error": str(exc)}), 502
@@ -75,7 +78,7 @@ def api_movies_posts():
     if not provider_url or not scraper:
         return jsonify({"error": "provider_url and scraper are required"}), 400
     try:
-        items = vega_runner.get_posts(provider_url, scraper, filter_str, page)
+        items = vega_runner.get_posts(provider_url, scraper, filter_str, page, force_refresh=request.args.get("refresh") == "1", owner_key=security.get_owner_key())
         return jsonify({"items": items, "page": page})
     except Exception as exc:
         return jsonify({"items": [], "error": str(exc)}), 502
@@ -90,7 +93,7 @@ def api_movies_search():
     if not provider_url or not scraper or not q:
         return jsonify({"items": []})
     try:
-        items = vega_runner.search_posts(provider_url, scraper, q, page)
+        items = vega_runner.search_posts(provider_url, scraper, q, page, owner_key=security.get_owner_key())
         return jsonify({"items": items})
     except Exception as exc:
         return jsonify({"items": [], "error": str(exc)}), 502
@@ -106,7 +109,7 @@ def api_movies_meta():
     if not provider_url or not scraper or not link:
         return jsonify({"error": "provider_url, scraper, and link are required"}), 400
     try:
-        meta = vega_runner.get_meta(provider_url, scraper, link, force_refresh=force)
+        meta = vega_runner.get_meta(provider_url, scraper, link, force_refresh=force, owner_key=security.get_owner_key())
         meta = imdb_meta.enrich_meta(meta, fallback_title=fallback_title)
         return jsonify({"meta": meta})
     except Exception as exc:
@@ -121,7 +124,7 @@ def api_movies_episodes():
     if not provider_url or not scraper or not url:
         return jsonify({"episodes": []})
     try:
-        eps = vega_runner.get_episodes(provider_url, scraper, url, force_refresh=request.args.get("refresh") == "1")
+        eps = vega_runner.get_episodes(provider_url, scraper, url, force_refresh=request.args.get("refresh") == "1", owner_key=security.get_owner_key())
         return jsonify({"episodes": eps})
     except Exception as exc:
         return jsonify({"episodes": [], "error": str(exc)}), 502
@@ -151,6 +154,7 @@ def api_movies_resolve_stream():
 def api_global_search():
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
+    owner = security.get_owner_key()
     raw_q = (request.args.get("q") or "").strip()
     q = raw_q.lower()
     if not q:
@@ -170,7 +174,7 @@ def api_global_search():
             scrapers = [{"value": v, "display_name": v} for v in list(installed)[:3]]
 
         def _search_one(scr):
-            items = vega_runner.search_posts(provider["url"], scr["value"], raw_q, page=1)
+            items = vega_runner.search_posts(provider["url"], scr["value"], raw_q, page=1, owner_key=owner)
             out = []
             for it in (items or [])[:15]:
                 if isinstance(it, dict) and it.get("link"):
@@ -203,8 +207,8 @@ def api_global_search():
         except Exception:
             pass
     videos = [p for p in database.list_providers(provider_type="VIDEO", active_only=True) if q in p["name"].lower()]
-    hist = [h for h in database.list_watch_history(limit=50) if q in h["title"].lower()]
-    bms = [b for b in database.list_bookmarks() if q in b["title"].lower()]
+    hist = [h for h in database.list_watch_history(limit=50, owner_key=owner) if q in h["title"].lower()]
+    bms = [b for b in database.list_bookmarks(owner_key=owner) if q in b["title"].lower()]
     return jsonify({
         "movies": matched_movies[:30],
         "channels": matched_channels[:40],
