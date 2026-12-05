@@ -148,9 +148,23 @@ function showToast(msg) {
   el._t = setTimeout(() => el.classList.remove("show"), 3200);
 }
 
+function getBrowserClientId() {
+  try {
+    let cid = localStorage.getItem("iptvmine_client_id");
+    if (!cid || cid.length < 12) {
+      cid = (crypto?.randomUUID ? crypto.randomUUID().replace(/-/g, "") : (Math.random().toString(36).slice(2) + Date.now().toString(36)));
+      localStorage.setItem("iptvmine_client_id", cid);
+    }
+    return cid;
+  } catch {
+    return "";
+  }
+}
+
 async function api(path, opts = {}) {
   const resp = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Client-Id": getBrowserClientId(), ...(opts.headers || {}) },
     ...opts,
   });
   const data = await resp.json().catch(() => ({}));
@@ -1864,7 +1878,7 @@ async function submitNewProvider() {
     fd.append("file", fileInput.files[0]);
     if (name) fd.append("name", name);
     try {
-      const resp = await fetch("/api/providers/upload-m3u", { method: "POST", body: fd });
+      const resp = await fetch("/api/providers/upload-m3u", { method: "POST", credentials: "same-origin", headers: { "X-Client-Id": getBrowserClientId() }, body: fd });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Upload failed");
       fileInput.value = "";

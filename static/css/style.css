@@ -1821,9 +1821,13 @@ h1, h2, h3, .brand-name, .detail-page-title {
   cursor: pointer;
   opacity: 0;
 }
-.cinema-player.is-paused .cinema-center-btn,
-.cinema-player:hover .cinema-center-btn {
+.cinema-player.is-paused .cinema-center-btn {
   opacity: 0.92;
+  pointer-events: auto;
+}
+.cinema-player:not(.is-paused) .cinema-center-btn {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .cinema-hud-bottom {
