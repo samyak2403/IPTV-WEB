@@ -1,0 +1,9 @@
+﻿__pycache__/
+*.py[cod]
+.venv/
+venv/
+iptvmine.db
+iptvmine.db-journal
+uploads/
+.DS_Store
+Thumbs.db
