@@ -785,6 +785,8 @@ async function openMovieDetail(item, forceRefresh = false) {
     document.title = `${displayTitle} — IPTVMine Pro`;
     // Keep the clicked card's poster so the image doesn't suddenly swap to an old IMDb working-title poster
     const finalPoster = item.image || meta.image || "";
+    state.currentDetail.displayTitle = displayTitle;
+    state.currentDetail.displayPoster = finalPoster;
     if (finalPoster) { posterEl.style.display = "block"; posterEl.src = finalPoster; }
     document.getElementById("detailSynopsis").textContent = cleanText(meta.synopsis || "No synopsis available.");
     const heroImg = meta.background || meta.image || item.image || "";
@@ -1044,7 +1046,7 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
   const fallbackBackdrop = meta.background || meta.image || state.currentDetail?.image || "";
   const sMatch = String(seasonLabel || "").match(/season\s*0*(\d+)|s0*(\d+)/i);
   const seasonNum = sMatch ? Number(sMatch[1] || sMatch[2]) : null;
-  const showTitle = cleanText(meta.title || state.currentDetail?.title || "");
+  const showTitle = state.currentDetail?.displayTitle || cleanText(meta.title || state.currentDetail?.title || "");
 
   const normalized = episodes.map((ep, i) => {
     const rawTitle = cleanText(ep.title || `Episode ${i + 1}`);
@@ -1265,7 +1267,7 @@ function _getPrimaryDetailTarget() {
   if (dl) {
     return {
       link: dl.link,
-      title: cleanText(meta?.title || state.currentDetail?.title || "Video"),
+      title: state.currentDetail?.displayTitle || cleanText(meta?.title || state.currentDetail?.title || "Video"),
       type: dl.type || meta?.type || "movie",
       isEpisode: false,
     };
@@ -1290,7 +1292,7 @@ function resolveAndPlayServer(serverIdx) {
   const srv = state.currentDetail?.meta?.linkList?.[serverIdx];
   const dl = srv?.directLinks?.[0];
   if (!dl) return showToast("No direct stream link on this server");
-  resolveDirectLink(dl.link, state.currentDetail.meta?.title || state.currentDetail.title, dl.type || state.currentDetail.meta?.type || "movie");
+  resolveDirectLink(dl.link, state.currentDetail.displayTitle || state.currentDetail.meta?.title || state.currentDetail.title, dl.type || state.currentDetail.meta?.type || "movie");
 }
 
 
@@ -1351,7 +1353,7 @@ async function resolveDirectLink(link, title, mediaType) {
         { server: "Direct Stream", link, headers: {}, alreadyProxied: true },
         { server: "Browser Compatible (MP4)", link: tcLink, headers: {}, alreadyProxied: true },
       ], mediaType, {
-        poster: state.currentDetail?.meta?.image || state.currentDetail?.image || "",
+        poster: state.currentDetail?.displayPoster || state.currentDetail?.image || state.currentDetail?.meta?.image || "",
         provider_url: state.currentDetail?.providerUrl || "",
         scraper_value: state.currentDetail?.scraperValue || "",
         meta_link: state.currentDetail?.link || "",
@@ -1360,7 +1362,7 @@ async function resolveDirectLink(link, title, mediaType) {
     }
     if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
       openPlayer(title, "Direct Stream", [{ server: "Direct", link, headers: {} }], mediaType, {
-        poster: state.currentDetail?.meta?.image || state.currentDetail?.image || "",
+        poster: state.currentDetail?.displayPoster || state.currentDetail?.image || state.currentDetail?.meta?.image || "",
         provider_url: state.currentDetail?.providerUrl || "",
         scraper_value: state.currentDetail?.scraperValue || "",
         meta_link: state.currentDetail?.link || "",
@@ -1389,7 +1391,7 @@ async function resolveDirectLink(link, title, mediaType) {
     }
     if (res.is_fallback) showToast(`Auto-switched to ${res.server_title}`);
     openPlayer(title, res.server_title || "", nonZip.length ? nonZip : res.streams, mediaType, {
-      poster: state.currentDetail.meta?.image || state.currentDetail.image || "",
+      poster: state.currentDetail.displayPoster || state.currentDetail.image || state.currentDetail.meta?.image || "",
       provider_url: state.currentDetail.providerUrl,
       scraper_value: state.currentDetail.scraperValue,
       meta_link: state.currentDetail.link,
@@ -1492,8 +1494,8 @@ async function toggleCurrentBookmark() {
     method: "POST",
     body: JSON.stringify({
       item_key: state.currentDetail.link,
-      title: state.currentDetail.meta?.title || state.currentDetail.title,
-      poster: state.currentDetail.meta?.image || state.currentDetail.image || "",
+      title: state.currentDetail.displayTitle || state.currentDetail.meta?.title || state.currentDetail.title,
+      poster: state.currentDetail.displayPoster || state.currentDetail.image || state.currentDetail.meta?.image || "",
       media_type: state.currentDetail.meta?.type || "movie",
       provider_url: state.currentDetail.providerUrl,
       scraper_value: state.currentDetail.scraperValue,
@@ -1515,6 +1517,7 @@ function openPlayer(title, subtitle, streams, mediaType = "movie", extraMeta = {
   state.playerStreams = streams || [];
   state.playerMeta = { title, subtitle, mediaType, startSec: Number(extraMeta.startSec || 0), ...extraMeta };
   document.getElementById("playerModal").style.display = "flex";
+  document.body.style.overflow = "hidden";
   document.getElementById("playerTitle").textContent = title;
   document.getElementById("playerSubtitle").textContent = subtitle || "";
   document.getElementById("playerError").style.display = "none";
@@ -1699,6 +1702,7 @@ function closePlayer() {
   clearTimeout(state.hudHideTimer);
   setCinemaBuffering(false);
   document.getElementById("playerModal").style.display = "none";
+  document.body.style.overflow = "";
 }
 
 // ── History & Bookmarks Tab ─────────────────────────────────────────────────
