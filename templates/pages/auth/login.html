@@ -1,0 +1,18 @@
+        <!-- LOGIN PAGE -->
+        <section class="tab-panel" id="tab-login">
+          <div class="auth-card">
+            <h1>Sign In</h1>
+            <p class="muted">Sign in to sync your account or access administrator tools. All streaming pages remain public.</p>
+            <div class="form-group">
+              <label for="loginEmail">Email Address</label>
+              <input type="email" id="loginEmail" class="text-input" placeholder="you@example.com" autocomplete="email" />
+            </div>
+            <div class="form-group">
+              <label for="loginPassword">Password</label>
+              <input type="password" id="loginPassword" class="text-input" placeholder="Enter your password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitLogin()" />
+            </div>
+            <div id="loginError" class="auth-alert" style="display:none;"></div>
+            <button class="primary-btn auth-submit-btn" id="loginSubmitBtn" onclick="submitLogin()">Sign In</button>
+            <p class="auth-switch muted">Don't have an account? <a href="/register" onclick="event.preventDefault(); navigate('register')">Create one</a></p>
+          </div>
+        </section>

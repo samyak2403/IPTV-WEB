@@ -1,0 +1,44 @@
+        <!-- ADMIN DASHBOARD PAGE (Protected by Default Admin Email + OTP Gate) -->
+        <section class="tab-panel" id="tab-admin">
+          <!-- Step 1: Admin OTP Verification Gate -->
+          <div id="adminOtpGate" class="auth-card" style="display:none;">
+            <h1>Admin Security Verification</h1>
+            <p class="muted" id="adminOtpGateDesc">A 6-digit Admin OTP has been sent to the default administrator email.</p>
+            <div class="form-group">
+              <label for="adminOtpInput">6-Digit Admin OTP</label>
+              <input type="text" id="adminOtpInput" class="text-input otp-input" maxlength="6" inputmode="numeric" placeholder="000000" onkeydown="if(event.key==='Enter') submitAdminOtp()" />
+            </div>
+            <div id="adminOtpError" class="auth-alert" style="display:none;"></div>
+            <button class="primary-btn auth-submit-btn" id="adminOtpVerifyBtn" onclick="submitAdminOtp()">Verify &amp; Open Admin Dashboard</button>
+            <div class="auth-switch">
+              <button class="ghost-btn" onclick="requestAdminOtp(true)">Resend Admin OTP</button>
+            </div>
+          </div>
+
+          <!-- Step 2: Unlocked Admin Dashboard -->
+          <div id="adminDashboardContent" style="display:none;">
+            <div class="section-header">
+              <div>
+                <h1>Admin Control Panel</h1>
+                <p class="muted" id="adminHeaderEmail" style="margin:2px 0 0;"></p>
+              </div>
+              <div class="inline-controls">
+                <button class="ghost-btn" onclick="loadAdminDashboard()">Refresh All</button>
+              </div>
+            </div>
+
+            {% include "pages/admin/partials/overview_stats.html" %}
+
+            <div class="tabs-mini" style="margin:18px 0 14px;">
+              <button class="mini-tab active" id="adminTabBtn-users" onclick="switchAdminSubTab('users')">Users</button>
+              <button class="mini-tab" id="adminTabBtn-visitors" onclick="switchAdminSubTab('visitors')">Visitor &amp; IP Logs</button>
+              <button class="mini-tab" id="adminTabBtn-audit" onclick="switchAdminSubTab('audit')">Security Audit Logs</button>
+            </div>
+
+            <div class="settings-card">
+              {% include "pages/admin/partials/users_table.html" %}
+              {% include "pages/admin/partials/visitor_logs.html" %}
+              {% include "pages/admin/partials/audit_logs.html" %}
+            </div>
+          </div>
+        </section>

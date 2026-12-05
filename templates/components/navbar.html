@@ -10,5 +10,10 @@
         <button class="icon-btn" id="tvModeBtn" title="Toggle TV 10ft Mode" onclick="toggleTvMode()">TV Mode</button>
         <button class="icon-btn" id="themeBtn" title="Cycle Theme (AMOLED / Dark / Light)" onclick="cycleTheme()">AMOLED</button>
         <button class="primary-btn" onclick="openAddProviderModal()">+ Add Provider</button>
+        <button class="admin-nav-btn" id="adminDashNavBtn" style="display:none;" onclick="openAdminDashboardFlow()">Admin Dashboard</button>
+        <button class="ghost-btn" id="authLoginNavBtn" onclick="navigate('login')">Login</button>
+        <button class="ghost-btn" id="authRegisterNavBtn" onclick="navigate('register')">Register</button>
+        <span class="user-pill" id="authUserPill" style="display:none;"></span>
+        <button class="danger-btn" id="authLogoutNavBtn" style="display:none;" onclick="logoutUser()">Logout</button>
       </div>
     </header>

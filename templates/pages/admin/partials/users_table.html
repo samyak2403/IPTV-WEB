@@ -1,0 +1,27 @@
+              <!-- Admin Users Management Partial -->
+              <div id="adminSub-users" class="admin-subpanel active">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <div>
+                    <h2 style="margin:0;">Registered Users</h2>
+                    <p class="muted" style="margin:4px 0 0;">Verify, suspend, promote, or remove user accounts.</p>
+                  </div>
+                  <div class="inline-controls">
+                    <input type="search" id="adminUserSearch" class="search-input" placeholder="Search name or email..." oninput="loadAdminUsers()" />
+                    <button class="ghost-btn" onclick="loadAdminUsers()">Refresh</button>
+                  </div>
+                </div>
+                <div class="admin-table-wrap">
+                  <table class="admin-table">
+                    <thead>
+                      <tr>
+                        <th>User</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th>Last IP &amp; Location</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="adminUsersTbody"></tbody>
+                  </table>
+                </div>
+              </div>

@@ -1,0 +1,22 @@
+        <!-- REGISTRATION PAGE -->
+        <section class="tab-panel" id="tab-register">
+          <div class="auth-card">
+            <h1>Create Account</h1>
+            <p class="muted">Register with your email. We'll send a 6-digit OTP to verify your email address.</p>
+            <div class="form-group">
+              <label for="regName">Full Name</label>
+              <input type="text" id="regName" class="text-input" placeholder="Your name" autocomplete="name" />
+            </div>
+            <div class="form-group">
+              <label for="regEmail">Email Address</label>
+              <input type="email" id="regEmail" class="text-input" placeholder="you@example.com" autocomplete="email" />
+            </div>
+            <div class="form-group">
+              <label for="regPassword">Password</label>
+              <input type="password" id="regPassword" class="text-input" placeholder="Minimum 6 characters" autocomplete="new-password" onkeydown="if(event.key==='Enter') submitRegister()" />
+            </div>
+            <div id="regError" class="auth-alert" style="display:none;"></div>
+            <button class="primary-btn auth-submit-btn" id="regSubmitBtn" onclick="submitRegister()">Register &amp; Send OTP</button>
+            <p class="auth-switch muted">Already registered? <a href="/login" onclick="event.preventDefault(); navigate('login')">Sign in</a></p>
+          </div>
+        </section>

@@ -1,0 +1,29 @@
+              <!-- Admin Visitor & IP Location Logs Partial -->
+              <div id="adminSub-visitors" class="admin-subpanel" style="display:none;">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <div>
+                    <h2 style="margin:0;">Visitor &amp; IP Location Logs</h2>
+                    <p class="muted" style="margin:4px 0 0;">Live log of all visitors (guests and logged-in users), IP addresses, and GeoIP locations.</p>
+                  </div>
+                  <div class="inline-controls">
+                    <input type="search" id="adminLogSearch" class="search-input" placeholder="Filter IP, city, country, path..." oninput="loadAdminVisitorLogs()" />
+                    <button class="ghost-btn" onclick="loadAdminVisitorLogs()">Refresh</button>
+                    <button class="danger-btn" onclick="clearAdminVisitorLogs()">Clear Logs</button>
+                  </div>
+                </div>
+                <div class="admin-table-wrap">
+                  <table class="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>IP Address</th>
+                        <th>Location &amp; ISP</th>
+                        <th>Page / Path</th>
+                        <th>User</th>
+                        <th>Device / Agent</th>
+                      </tr>
+                    </thead>
+                    <tbody id="adminVisitorLogsTbody"></tbody>
+                  </table>
+                </div>
+              </div>

@@ -1,0 +1,20 @@
+        <!-- EMAIL OTP VERIFICATION PAGE -->
+        <section class="tab-panel" id="tab-verify-email">
+          <div class="auth-card">
+            <h1>Verify Your Email</h1>
+            <p class="muted">Enter the 6-digit OTP sent to <strong id="verifyEmailDisplay">your email</strong>.</p>
+            <div class="form-group">
+              <label for="verifyEmailInput">Email Address</label>
+              <input type="email" id="verifyEmailInput" class="text-input" placeholder="you@example.com" />
+            </div>
+            <div class="form-group">
+              <label for="verifyOtpInput">6-Digit OTP Code</label>
+              <input type="text" id="verifyOtpInput" class="text-input otp-input" maxlength="6" inputmode="numeric" placeholder="000000" onkeydown="if(event.key==='Enter') submitVerifyEmailOtp()" />
+            </div>
+            <div id="verifyError" class="auth-alert" style="display:none;"></div>
+            <button class="primary-btn auth-submit-btn" id="verifySubmitBtn" onclick="submitVerifyEmailOtp()">Verify Email</button>
+            <div class="auth-switch">
+              <button class="ghost-btn" onclick="resendEmailOtp()">Resend OTP</button>
+            </div>
+          </div>
+        </section>

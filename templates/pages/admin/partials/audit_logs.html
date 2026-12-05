@@ -1,0 +1,25 @@
+              <!-- Admin Security & Audit Logs Partial -->
+              <div id="adminSub-audit" class="admin-subpanel" style="display:none;">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <div>
+                    <h2 style="margin:0;">Security &amp; Audit Logs</h2>
+                    <p class="muted" style="margin:4px 0 0;">Tracks registrations, OTP requests, logins, and admin changes.</p>
+                  </div>
+                  <button class="ghost-btn" onclick="loadAdminAuditLogs()">Refresh</button>
+                </div>
+                <div class="admin-table-wrap">
+                  <table class="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Action</th>
+                        <th>Actor</th>
+                        <th>Target</th>
+                        <th>IP</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody id="adminAuditLogsTbody"></tbody>
+                  </table>
+                </div>
+              </div>
