@@ -1,0 +1,98 @@
+        <!-- MOVIE / SERIES DETAIL PAGE (Dedicated Full Page) -->
+        <section class="tab-panel" id="tab-detail">
+          <div class="detail-topbar">
+            <button class="ghost-btn" onclick="goBackFromDetail()">
+              <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+              <span>Back</span>
+            </button>
+            <div class="inline-controls">
+              <button class="ghost-btn" onclick="refreshCurrentDetail()">Refresh</button>
+            </div>
+          </div>
+
+          <div class="detail-page-card">
+            <div class="detail-hero detail-page-hero" id="detailHero">
+              <div class="detail-hero-inner">
+                <img id="detailPoster" class="detail-poster detail-poster-lg" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'" />
+                <div class="detail-info">
+                  <h1 id="detailTitle" class="detail-page-title">Loading...</h1>
+                  <div class="detail-badges" id="detailBadges"></div>
+                  <div class="detail-genres" id="detailGenres"></div>
+                  <p id="detailSynopsis" class="detail-synopsis"></p>
+                  <p id="detailCast" class="detail-cast muted" style="display:none;"></p>
+                  <p id="detailCreators" class="detail-cast muted" style="display:none;"></p>
+                  <div class="detail-actions">
+                    <button class="primary-btn" id="detailQuickPlayBtn" onclick="quickPlayCurrentDetail()">
+                      <svg class="svg-icon sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+                      <span>Watch Now</span>
+                    </button>
+                    <button class="ghost-btn" id="detailQuickDownloadBtn" onclick="quickDownloadCurrentDetail()">
+                      <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                      <span>Download</span>
+                    </button>
+                    <button class="ghost-btn" id="detailTrailerBtn" onclick="scrollToTrailer()">
+                      <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="4"/><polygon points="10 9 15 12 10 15 10 9" fill="currentColor"/></svg>
+                      <span>Trailer</span>
+                    </button>
+                    <button class="ghost-btn" id="detailBookmarkBtn" onclick="toggleCurrentBookmark()">
+                      <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                      <span>Bookmark</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-body">
+              <div id="detailDownloadBox" class="download-drawer" style="display:none;">
+                <div class="card-head" style="margin-bottom:10px;">
+                  <div>
+                    <h3 style="margin:0;" id="detailDownloadTitle">Download Options</h3>
+                    <p class="muted" style="margin:4px 0 0;font-size:0.85rem;">Choose a server below to download directly to your device.</p>
+                  </div>
+                  <button class="icon-btn" onclick="closeDownloadBox()">Close</button>
+                </div>
+                <div id="detailDownloadList" class="stack-list"></div>
+              </div>
+
+              <div class="detail-section-box">
+                <div class="card-head" style="margin-bottom:10px;">
+                  <h3 style="margin:0;">Stream &amp; Server Options</h3>
+                </div>
+                <div id="detailServers" class="stack-list"></div>
+              </div>
+
+              <div id="detailEpisodesWrap" class="detail-section-box" style="display:none;">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <h3 style="margin:0;">Episodes <span class="badge" id="detailEpisodeCount">0</span></h3>
+                  <input type="search" id="detailEpisodeFilter" class="search-input" placeholder="Filter episodes..." oninput="filterDetailEpisodes()" />
+                </div>
+                <div id="detailEpisodes" class="stack-list"></div>
+              </div>
+
+              <!-- Preview Screenshots / Stills Gallery -->
+              <div id="detailGalleryWrap" class="detail-section-box" style="display:none;">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <h3 style="margin:0;">Screenshots &amp; Stills</h3>
+                </div>
+                <div id="detailGalleryGrid" class="gallery-grid"></div>
+              </div>
+
+              <!-- Official YouTube Trailer -->
+              <div id="detailTrailerWrap" class="detail-section-box" style="display:none;">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <h3 style="margin:0;">Official Trailer</h3>
+                  <a id="detailTrailerYoutubeLink" class="ghost-btn" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Watch on YouTube</a>
+                </div>
+                <div id="detailTrailerPlayer" class="trailer-frame-wrap"></div>
+              </div>
+            </div>
+
+            <div class="resolving-overlay" id="resolvingOverlay" style="display:none;">
+              <div class="resolving-box">
+                <div class="spinner"></div>
+                <div id="resolvingStatusText">Resolving playable streams...</div>
+              </div>
+            </div>
+          </div>
+        </section>

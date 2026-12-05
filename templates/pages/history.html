@@ -1,0 +1,20 @@
+        <!-- HISTORY & BOOKMARKS TAB -->
+        <section class="tab-panel" id="tab-history">
+          <div class="section-header">
+            <h1>Watch History &amp; Bookmarks</h1>
+            <div class="inline-controls">
+              <input type="search" id="historySearchInput" class="search-input" placeholder="Filter history..." oninput="renderHistoryView()" />
+              <button class="danger-btn" onclick="clearAllHistory()">Clear All</button>
+            </div>
+          </div>
+          <div class="chip-row" id="historyFilterChips">
+            <button class="chip active" onclick="setHistoryFilter('all', this)">All</button>
+            <button class="chip" onclick="setHistoryFilter('movie', this)">Movies</button>
+            <button class="chip" onclick="setHistoryFilter('series', this)">Series</button>
+            <button class="chip" onclick="setHistoryFilter('live', this)">Live TV</button>
+          </div>
+          <h2 class="sub-heading">Continue Watching</h2>
+          <div class="history-grid" id="historyList"></div>
+          <h2 class="sub-heading">Saved Bookmarks</h2>
+          <div class="poster-grid" id="bookmarksGrid"></div>
+        </section>

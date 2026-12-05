@@ -1,0 +1,16 @@
+        <!-- MOVIES & SERIES TAB -->
+        <section class="tab-panel" id="tab-movies">
+          <div class="section-header">
+            <h1>Movies &amp; Series</h1>
+            <div class="inline-controls">
+              <input type="search" id="movieSearchInput" class="search-input" placeholder="Search movies or shows..." onkeydown="if(event.key==='Enter') searchMovies()" />
+              <button class="primary-btn" onclick="searchMovies()">Search</button>
+            </div>
+          </div>
+          <div class="chip-row" id="movieScraperChips"></div>
+          <div class="chip-row" id="movieCategoryChips"></div>
+          <div class="poster-grid" id="movieGrid"></div>
+          <div class="center-bar" id="movieLoadMoreBar" style="display:none;">
+            <button class="ghost-btn" onclick="loadMoreMovies()">Load More</button>
+          </div>
+        </section>

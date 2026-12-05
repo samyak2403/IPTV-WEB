@@ -1,0 +1,14 @@
+        <!-- LIVE TV TAB -->
+        <section class="tab-panel" id="tab-tv">
+          <div class="section-header">
+            <h1>Live TV Channels</h1>
+            <div class="inline-controls">
+              <input type="search" id="tvSearchInput" class="search-input" placeholder="Search channels..." oninput="debouncedLoadChannels()" />
+              <button class="ghost-btn" onclick="promptCreateCustomGroup()">+ New Group</button>
+              <button class="ghost-btn" id="hiddenChannelsBtn" onclick="openHiddenChannelsModal()">Hidden (0)</button>
+              <button class="ghost-btn" onclick="loadChannels(true)">Refresh</button>
+            </div>
+          </div>
+          <div class="chip-row" id="tvGroupChips"></div>
+          <div class="channel-grid" id="tvChannelGrid"></div>
+        </section>

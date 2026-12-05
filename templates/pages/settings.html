@@ -1,0 +1,77 @@
+        <!-- SETTINGS TAB -->
+        <section class="tab-panel" id="tab-settings">
+          <h1>Settings</h1>
+
+          <!-- Providers Card -->
+          <div class="settings-card">
+            <div class="card-head">
+              <div>
+                <h2>Manage Providers</h2>
+                <p class="muted">Add IPTV M3U playlists, Vega Movies repos, or direct video URLs.</p>
+              </div>
+              <button class="primary-btn" onclick="openAddProviderModal()">+ Add</button>
+            </div>
+            <div id="providersList" class="stack-list"></div>
+          </div>
+
+          <!-- Extensions Manager Card -->
+          <div class="settings-card">
+            <div class="card-head">
+              <div>
+                <h2>Extensions Manager</h2>
+                <p class="muted">Install or remove Vega movie/series scraper extensions.</p>
+              </div>
+              <button class="ghost-btn" onclick="loadExtensions(true)">Reload</button>
+            </div>
+            <div class="tabs-mini">
+              <button class="mini-tab active" id="extTabInstalled" onclick="switchExtTab('installed')">Installed</button>
+              <button class="mini-tab" id="extTabAvailable" onclick="switchExtTab('available')">Available</button>
+            </div>
+            <div id="extensionsList" class="stack-list"></div>
+          </div>
+
+          <!-- DNS over HTTPS Card -->
+          <div class="settings-card">
+            <div class="card-head">
+              <div>
+                <h2>DNS over HTTPS (DoH)</h2>
+                <p class="muted" id="dnsStatusText">Checking active resolver...</p>
+              </div>
+              <button class="ghost-btn" onclick="testActiveDns()">Test DNS</button>
+            </div>
+            <div id="dnsModesList" class="stack-list"></div>
+            <div class="custom-doh-row" id="customDohRow" style="display:none;">
+              <input type="url" id="customDohInput" class="text-input" placeholder="https://dns.example.com/dns-query" />
+              <button class="primary-btn" onclick="saveCustomDoh()">Save URL</button>
+            </div>
+          </div>
+
+          <!-- Backup & Sync Card -->
+          <div class="settings-card">
+            <div class="card-head">
+              <div>
+                <h2>Backup &amp; Restore</h2>
+                <p class="muted">Export your providers, favorites, and settings as JSON or restore on another device.</p>
+              </div>
+              <div class="row-actions">
+                <button class="ghost-btn" onclick="exportBackup()">Export JSON</button>
+                <label class="primary-btn" style="cursor:pointer;">
+                  Import JSON
+                  <input type="file" id="importBackupInput" accept=".json" style="display:none;" onchange="importBackupFile(this)" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Playback & Appearance Card -->
+          <div class="settings-card">
+            <h2>Playback &amp; Appearance</h2>
+            <div class="setting-row">
+              <div>
+                <strong>Prefer H.264 (8-bit) over 10-bit HEVC</strong>
+                <p class="muted">Recommended for Smart TVs and browsers without 10-bit HEVC hardware decoding.</p>
+              </div>
+              <input type="checkbox" id="preferH264Toggle" onchange="savePlaybackPref()" />
+            </div>
+          </div>
+        </section>
