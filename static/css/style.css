@@ -1409,15 +1409,22 @@ h1, h2, h3, .brand-name, .detail-page-title {
   flex-shrink: 0;
 }
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
-  color: #fff;
+  background: transparent;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 14px rgba(38, 166, 154, 0.35);
+  box-shadow: 0 4px 14px rgba(108, 76, 255, 0.32);
+  flex-shrink: 0;
+}
+.brand-mark-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .brand-name {
   font-weight: 800;

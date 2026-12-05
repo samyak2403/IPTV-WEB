@@ -59,6 +59,14 @@ def page_admin():
 
 @bp.route("/favicon.ico")
 def favicon():
+    import os
+    from flask import current_app, send_file
+
+    icon_path = os.path.join(current_app.static_folder, "img", "app-icon.png")
+    if os.path.isfile(icon_path):
+        resp = send_file(icon_path, mimetype="image/png")
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
         '<rect width="64" height="64" rx="16" fill="#00897b"/>'
