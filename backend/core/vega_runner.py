@@ -30,8 +30,13 @@ def _cache_get(key: str, ttl: float = API_CACHE_TTL):
     return None
 
 
+MAX_API_CACHE_ENTRIES = 500
+
 def _cache_set(key: str, value):
     if value:
+        if len(_api_result_cache) >= MAX_API_CACHE_ENTRIES:
+            oldest_key = next(iter(_api_result_cache))
+            _api_result_cache.pop(oldest_key, None)
         _api_result_cache[key] = (value, time.time())
     return value
 
@@ -296,10 +301,78 @@ def _fetch_scraper_modules(repo_url: str, provider_value: str, module_names: lis
     return out
 
 
+
+import platform
+import tarfile
+import threading
+
+_node_install_lock = threading.Lock()
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+_LOCAL_NODE_DIR = os.path.join(_PROJECT_ROOT, ".node_runtime")
+
+
+def _find_or_install_node() -> str | None:
+    """Find system Node.js 18+ or auto-download portable Node.js 20 into .node_runtime/ (works on Python-only hosts like bot-hosting.cloud without root)."""
+    # 1. Check PATH and cached local runtime
+    local_bin = os.path.join(_LOCAL_NODE_DIR, "bin", "node")
+    for candidate in (shutil.which("node"), local_bin, "/usr/bin/node", "/usr/local/bin/node"):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+
+    # 2. Check optional pip nodejs-bin package if installed
+    try:
+        import nodejs_bin  # type: ignore
+        nb = getattr(nodejs_bin, "node_path", None)
+        if nb and os.path.isfile(nb):
+            return str(nb)
+    except Exception:
+        pass
+
+    # 3. Auto-download portable Linux Node.js 20 LTS (no sudo required)
+    if platform.system().lower() != "linux":
+        return None
+
+    with _node_install_lock:
+        if os.path.isfile(local_bin) and os.access(local_bin, os.X_OK):
+            return local_bin
+        arch_raw = platform.machine().lower()
+        arch = "arm64" if arch_raw in ("aarch64", "arm64") else "x64"
+        ver = "v20.18.1"
+        tar_name = f"node-{ver}-linux-{arch}.tar.xz"
+        url = f"https://nodejs.org/dist/{ver}/{tar_name}"
+        os.makedirs(_LOCAL_NODE_DIR, exist_ok=True)
+        tar_path = os.path.join(_LOCAL_NODE_DIR, tar_name)
+        try:
+            print(f"[IPTVMine] Node.js not found on host; downloading portable {tar_name}...")
+            with requests.get(url, headers={"User-Agent": CHROME_UA}, stream=True, timeout=60) as r:
+                r.raise_for_status()
+                with open(tar_path, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=131072):
+                        if chunk:
+                            f.write(chunk)
+            with tarfile.open(tar_path, "r:xz") as tf:
+                member_path = f"node-{ver}-linux-{arch}/bin/node"
+                member = tf.getmember(member_path)
+                os.makedirs(os.path.join(_LOCAL_NODE_DIR, "bin"), exist_ok=True)
+                with tf.extractfile(member) as src_f, open(local_bin, "wb") as dst_f:
+                    shutil.copyfileobj(src_f, dst_f)
+            os.chmod(local_bin, 0o755)
+            print(f"[IPTVMine] Portable Node.js ready at {local_bin}")
+            return local_bin
+        except Exception as exc:
+            print(f"[IPTVMine] Portable Node.js auto-download failed: {exc}")
+            return None
+        finally:
+            try:
+                if os.path.exists(tar_path):
+                    os.remove(tar_path)
+            except Exception:
+                pass
+
 def _run_node(action: str, repo_url: str, provider_value: str, module_names: list[str], params: dict | None = None):
-    node_bin = shutil.which("node")
+    node_bin = _find_or_install_node()
     if not node_bin:
-        raise RuntimeError("Node.js 18+ is required on the server to execute Vega JavaScript extensions.")
+        raise RuntimeError("Node.js 18+ could not be found or auto-installed on this server.")
 
     modules = _fetch_scraper_modules(repo_url, provider_value, module_names)
     if not modules:
@@ -331,8 +404,8 @@ def _run_node(action: str, repo_url: str, provider_value: str, module_names: lis
     return data.get("result")
 
 
-def get_catalog(repo_url: str, provider_value: str, force_refresh: bool = False) -> dict:
-    ck = f"cat::{repo_url}::{provider_value}"
+def get_catalog(repo_url: str, provider_value: str, force_refresh: bool = False, owner_key: str = "global") -> dict:
+    ck = f"{owner_key}::cat::{repo_url}::{provider_value}"
     if not force_refresh:
         hit = _cache_get(ck, 900.0)
         if hit is not None:
@@ -344,17 +417,17 @@ def get_catalog(repo_url: str, provider_value: str, force_refresh: bool = False)
     return out
 
 
-def get_posts(repo_url: str, provider_value: str, filter_str: str = "", page: int = 1, force_refresh: bool = False) -> list[dict]:
+def get_posts(repo_url: str, provider_value: str, filter_str: str = "", page: int = 1, force_refresh: bool = False, owner_key: str = "global") -> list[dict]:
     actual_filter = filter_str or ""
     if not actual_filter:
         try:
-            cat_res = get_catalog(repo_url, provider_value)
+            cat_res = get_catalog(repo_url, provider_value, owner_key=owner_key)
             cats = cat_res.get("catalog") or []
             if cats and isinstance(cats[0], dict) and cats[0].get("filter"):
                 actual_filter = str(cats[0]["filter"])
         except Exception:
             pass
-    ck = f"posts::{repo_url}::{provider_value}::{actual_filter}::{page}"
+    ck = f"{owner_key}::posts::{repo_url}::{provider_value}::{actual_filter}::{page}"
     if not force_refresh:
         hit = _cache_get(ck, 600.0)
         if hit is not None:
@@ -366,8 +439,8 @@ def get_posts(repo_url: str, provider_value: str, filter_str: str = "", page: in
     return out
 
 
-def search_posts(repo_url: str, provider_value: str, query: str, page: int = 1, force_refresh: bool = False) -> list[dict]:
-    ck = f"search::{repo_url}::{provider_value}::{query.strip().lower()}::{page}"
+def search_posts(repo_url: str, provider_value: str, query: str, page: int = 1, force_refresh: bool = False, owner_key: str = "global") -> list[dict]:
+    ck = f"{owner_key}::search::{repo_url}::{provider_value}::{query.strip().lower()}::{page}"
     if not force_refresh:
         hit = _cache_get(ck, 300.0)
         if hit is not None:
@@ -379,8 +452,8 @@ def search_posts(repo_url: str, provider_value: str, query: str, page: int = 1, 
     return out
 
 
-def get_meta(repo_url: str, provider_value: str, link: str, force_refresh: bool = False) -> dict:
-    ck = f"meta::{repo_url}::{provider_value}::{link}"
+def get_meta(repo_url: str, provider_value: str, link: str, force_refresh: bool = False, owner_key: str = "global") -> dict:
+    ck = f"{owner_key}::meta::{repo_url}::{provider_value}::{link}"
     if not force_refresh:
         hit = _cache_get(ck, 900.0)
         if hit is not None:
@@ -392,8 +465,8 @@ def get_meta(repo_url: str, provider_value: str, link: str, force_refresh: bool 
     return out
 
 
-def get_episodes(repo_url: str, provider_value: str, url: str, force_refresh: bool = False) -> list[dict]:
-    ck = f"eps::{repo_url}::{provider_value}::{url}"
+def get_episodes(repo_url: str, provider_value: str, url: str, force_refresh: bool = False, owner_key: str = "global") -> list[dict]:
+    ck = f"{owner_key}::eps::{repo_url}::{provider_value}::{url}"
     if not force_refresh:
         hit = _cache_get(ck, 900.0)
         if hit is not None:

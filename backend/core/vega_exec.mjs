@@ -882,10 +882,58 @@ async function main() {
       : {};
   } else if (action === "episodes") {
     const mod = loaded.episodes || {};
-    const fn = mod.getEpisodes || (typeof mod === "function" ? mod : mod.default?.getEpisodes || mod.default);
-    result = typeof fn === "function"
-      ? (await fn({ url: params.url || "", link: params.url || "", provider: providerValue, providerValue, providerContext, signal })) || []
-      : [];
+    const resolveExport = (m, names) => {
+      if (typeof m === "function") return m;
+      if (!m || typeof m !== "object") return null;
+      for (const n of names) {
+        if (typeof m[n] === "function") return m[n];
+        if (m.default && typeof m.default[n] === "function") return m.default[n];
+      }
+      if (typeof m.default === "function") return m.default;
+      for (const v of Object.values(m)) {
+        if (typeof v === "function") return v;
+      }
+      return null;
+    };
+    const fn = resolveExport(mod, ["getEpisodes", "getEpisodeLinks", "episodes", "episodeLinks"]);
+    const epUrl = params.url || "";
+    let rawRes = [];
+    if (typeof fn === "function") {
+      try {
+        rawRes = await fn({
+          url: epUrl,
+          link: epUrl,
+          episodesLink: epUrl,
+          provider: providerValue,
+          providerValue,
+          providerContext,
+          signal,
+        });
+      } catch (objErr) {
+        if (objErr instanceof TypeError) {
+          rawRes = await fn(epUrl, providerContext);
+        } else {
+          throw objErr;
+        }
+      }
+      if (!rawRes || (Array.isArray(rawRes) && rawRes.length === 0)) {
+        try {
+          const positional = await fn(epUrl, providerContext);
+          if (Array.isArray(positional) && positional.length > 0) {
+            rawRes = positional;
+          }
+        } catch {}
+      }
+    }
+    const list = Array.isArray(rawRes) ? rawRes : (Array.isArray(rawRes?.episodes) ? rawRes.episodes : (Array.isArray(rawRes?.links) ? rawRes.links : []));
+    result = list
+      .filter((it) => it && typeof it === "object")
+      .map((it, idx) => ({
+        title: it.title || it.name || it.episodeTitle || `Episode ${idx + 1}`,
+        link: it.link || it.url || it.episodeLink || it.href || "",
+        directLinks: it.directLinks || undefined,
+      }))
+      .filter((it) => it.link || (Array.isArray(it.directLinks) && it.directLinks.length > 0));
   } else if (action === "stream") {
     const mod = loaded.stream || {};
     const fn = mod.getStream || (typeof mod === "function" ? mod : mod.default?.getStream || mod.default);
