@@ -3,7 +3,7 @@ import secrets
 from flask import Flask
 
 from backend.analytics import visitor_tracker
-from backend.auth import security
+from backend.auth import asset_guard, security
 from backend.core import database
 from backend.routes import register_blueprints
 
@@ -44,6 +44,10 @@ def create_app() -> Flask:
             resp.headers["Pragma"] = "no-cache"
             resp.headers["Vary"] = "Cookie, X-Client-Id"
         return resp
+
+    @app.context_processor
+    def _inject_js_token():
+        return {"js_token": asset_guard.issue_js_token()}
 
     register_blueprints(app)
     return app

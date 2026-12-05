@@ -1,0 +1,820 @@
+// ── Dedicated Movie / Series Detail Page & Download System ──────────────────
+
+let _detailReqSeq = 0;
+
+function _cleanCardTitle(raw) {
+  return cleanText(raw || "")
+    .replace(/\b(DS4K|WEB-DL|WEBRip|HDRip|HQ-HDTC|HDTC|BluRay|1080p|720p|480p|2160p|4K|Dual Audio|Hindi|Tamil|Telugu|Marathi|English|\[.*?\]|\|.*$).*$/i, "")
+    .replace(/[\s•–—-]+$/, "")
+    .trim() || cleanText(raw || "");
+}
+
+async function openMovieDetail(item, forceRefresh = false) {
+  const detailSeq = ++_detailReqSeq;
+  state.currentDetail = { ...item, meta: null };
+  try {
+    sessionStorage.setItem("iptvmine_last_detail", JSON.stringify({
+      title: item.title || "",
+      image: item.image || "",
+      link: item.link || "",
+      providerUrl: item.providerUrl || "",
+      scraperValue: item.scraperValue || "",
+    }));
+  } catch {}
+  state.currentDetailEpisodes = [];
+  closeDownloadBox();
+  navigate("detail", true);
+  window.scrollTo(0, 0);
+
+  document.getElementById("detailTitle").textContent = cleanText(item.title || "Loading...");
+  document.title = `${cleanText(item.title || "Details")} — IPTVMine Pro`;
+  const posterEl = document.getElementById("detailPoster");
+  if (item.image) { posterEl.style.display = "block"; posterEl.src = item.image; }
+  else { posterEl.style.display = "none"; posterEl.removeAttribute("src"); }
+  document.getElementById("detailSynopsis").innerHTML = `
+    <span class="skel skel-line"></span>
+    <span class="skel skel-line"></span>
+    <span class="skel skel-line short"></span>`;
+  document.getElementById("detailBadges").innerHTML = `
+    <span class="skel skel-pill"></span>
+    <span class="skel skel-pill" style="width:64px;"></span>
+    <span class="skel skel-pill" style="width:74px;"></span>`;
+  const genresEl = document.getElementById("detailGenres");
+  if (genresEl) genresEl.innerHTML = `<span class="skel skel-pill" style="width:68px;"></span><span class="skel skel-pill" style="width:76px;"></span>`;
+  const castEl = document.getElementById("detailCast");
+  if (castEl) { castEl.style.display = "none"; castEl.textContent = ""; }
+  const creatorsEl = document.getElementById("detailCreators");
+  if (creatorsEl) { creatorsEl.style.display = "none"; creatorsEl.textContent = ""; }
+  const galWrap = document.getElementById("detailGalleryWrap");
+  const galGrid = document.getElementById("detailGalleryGrid");
+  if (galWrap && galGrid) {
+    galWrap.style.display = "block";
+    galGrid.innerHTML = `<span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span>`;
+  }
+  const trWrap = document.getElementById("detailTrailerWrap");
+  if (trWrap) trWrap.style.display = "none";
+  const trPlayer = document.getElementById("detailTrailerPlayer");
+  if (trPlayer) trPlayer.innerHTML = "";
+  document.getElementById("detailServers").innerHTML = `
+    <span class="skel skel-row"></span>
+    <span class="skel skel-row"></span>
+    <span class="skel skel-row"></span>`;
+  document.getElementById("detailEpisodesWrap").style.display = "none";
+  const epFilterEl = document.getElementById("detailEpisodeFilter");
+  if (epFilterEl) epFilterEl.value = "";
+  syncDetailBookmarkButton(item.link);
+
+  try {
+    const params = new URLSearchParams({
+      provider_url: item.providerUrl,
+      scraper: item.scraperValue,
+      link: item.link,
+      title: cleanText(item.title || ""),
+    });
+    if (forceRefresh) params.set("refresh", "1");
+    const metaKey = `${item.providerUrl}::${item.scraperValue}::${item.link}`;
+    const metaHit = !forceRefresh ? uiCache.meta.get(metaKey) : null;
+    const { meta } = (metaHit && Date.now() - metaHit.at < UI_CACHE_TTL_MS)
+      ? { meta: metaHit.data }
+      : await api(`/api/movies/meta?${params.toString()}`).then((d) => {
+          if (d?.meta && (d.meta.title || (d.meta.linkList && d.meta.linkList.length))) {
+            uiCache.meta.set(metaKey, { data: d.meta, at: Date.now() });
+          }
+          return d;
+        });
+    if (detailSeq !== _detailReqSeq) return;
+    state.currentDetail.meta = meta || {};
+    const cardClean = _cleanCardTitle(item.title || "");
+    const metaClean = cleanText(meta.title || "").trim();
+    const titlesDiffer = Boolean(cardClean && metaClean && !cardClean.toLowerCase().includes(metaClean.toLowerCase()) && !metaClean.toLowerCase().includes(cardClean.toLowerCase()));
+    const displayTitle = titlesDiffer ? cardClean : (metaClean || cardClean || "Untitled");
+    document.getElementById("detailTitle").textContent = displayTitle;
+    document.title = `${displayTitle} — IPTVMine Pro`;
+    // Keep the clicked card's poster so the image doesn't suddenly swap to an old IMDb working-title poster
+    const finalPoster = item.image || meta.image || "";
+    state.currentDetail.displayTitle = displayTitle;
+    state.currentDetail.displayPoster = finalPoster;
+    if (finalPoster) { posterEl.style.display = "block"; posterEl.src = finalPoster; }
+    document.getElementById("detailSynopsis").textContent = cleanText(meta.synopsis || "No synopsis available.");
+    const heroImg = meta.background || meta.image || item.image || "";
+    const heroEl = document.getElementById("detailHero");
+    if (heroImg) {
+      heroEl.style.backgroundImage = `linear-gradient(180deg, rgba(12, 16, 22, 0.72), var(--surface)), url("${heroImg.replace(/"/g, "")}")`;
+    } else {
+      heroEl.style.backgroundImage = "";
+    }
+
+    const linkList = meta.linkList || [];
+    const imdbBadge = meta.imdbRating
+      ? `<span class="badge imdb-badge">${ICON_STAR}<span>IMDb ${escapeHtml(meta.imdbRating)} / 10</span></span>`
+      : "";
+    const akaBadge = titlesDiffer ? `<span class="badge">IMDb Title: ${escapeHtml(metaClean)}</span>` : "";
+    document.getElementById("detailBadges").innerHTML = [
+      imdbBadge,
+      akaBadge,
+      meta.year ? `<span class="badge">${escapeHtml(meta.year)}</span>` : "",
+      meta.runtime ? `<span class="badge">${escapeHtml(meta.runtime)}</span>` : "",
+      meta.type ? `<span class="badge">${escapeHtml(meta.type.toUpperCase())}</span>` : "",
+      meta.imdbId ? `<span class="badge">${escapeHtml(meta.imdbId)}</span>` : "",
+      item.scraperValue ? `<span class="badge">${escapeHtml(item.scraperValue)}</span>` : "",
+      linkList.length ? `<span class="badge">${linkList.length} ${linkList.length === 1 ? "Source" : "Sources"}</span>` : "",
+    ].join("");
+    if (genresEl) {
+      genresEl.innerHTML = (meta.genres || [])
+        .map((g) => `<span class="genre-pill">${escapeHtml(g)}</span>`)
+        .join("");
+    }
+    if (castEl && meta.cast && meta.cast.length) {
+      castEl.textContent = `Stars: ${meta.cast.join(", ")}`;
+      castEl.style.display = "block";
+    }
+    if (creatorsEl && meta.director && meta.director.length) {
+      creatorsEl.textContent = `Creators / Director: ${meta.director.join(", ")}`;
+      creatorsEl.style.display = "block";
+    }
+    renderDetailGallery(meta.screenshots || []);
+    renderDetailTrailer(meta.trailerId || "", displayTitle, meta.year || "");
+
+    const srvEl = document.getElementById("detailServers");
+    if (!linkList.length) {
+      srvEl.innerHTML = `<div class="empty-state">No servers listed for this title.</div>`;
+    } else {
+      const isSeries =
+        String(meta.type || "").toLowerCase() === "series" ||
+        linkList.some((s) => Boolean(s.episodesLink && String(s.episodesLink).trim())) ||
+        linkList.some((s) => (s.directLinks || []).length > 1) ||
+        linkList.some((s) => (s.directLinks || []).some((d) => /\b(ep(isode)?\s*\d+|s\d+e\d+)\b/i.test(d.title || "")));
+
+      if (isSeries) {
+        srvEl.innerHTML = `
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="detailSeasonSelect">Select Season / Quality</label>
+            <select id="detailSeasonSelect" class="text-input" onchange="renderSelectedSeason(Number(this.value))">
+              ${linkList
+                .map((srv, idx) => `<option value="${idx}">${escapeHtml(cleanText(srv.title || `Season ${idx + 1}`))}${srv.quality ? ` (${escapeHtml(srv.quality)})` : ""}</option>`)
+                .join("")}
+            </select>
+          </div>`;
+        renderSelectedSeason(0);
+      } else {
+        document.getElementById("detailEpisodesWrap").style.display = "none";
+        srvEl.innerHTML = linkList
+          .map((srv, idx) => {
+            const dLinks = (srv.directLinks || []).filter((d) => d && d.link);
+            if (dLinks.length > 1) {
+              return dLinks
+                .map((dl, di) => {
+                  const rowTitle = cleanText(dl.title || srv.title || `Source ${di + 1}`);
+                  const fullName = `${displayTitle} - ${rowTitle}`;
+                  return `<div class="list-row">
+                    <div class="row-info">
+                      <div class="row-title">${escapeHtml(rowTitle)}</div>
+                      <div class="row-sub">${escapeHtml(cleanText(srv.title || ""))} ${escapeHtml(srv.quality || "")}</div>
+                    </div>
+                    <div class="row-actions">
+                      <button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(dl.link)}, ${safeJsonAttr(fullName)}, ${safeJsonAttr(dl.type || meta.type || "movie")})'>${ICON_DOWNLOAD}<span>Download</span></button>
+                      <button class="primary-btn" onclick='resolveDirectLink(${safeJsonAttr(dl.link)}, ${safeJsonAttr(fullName)}, ${safeJsonAttr(dl.type || meta.type || "movie")})'>${ICON_PLAY}<span>Play</span></button>
+                    </div>
+                  </div>`;
+                })
+                .join("");
+            }
+            const hasDirect = dLinks.length > 0;
+            const hasEps = Boolean(srv.episodesLink && String(srv.episodesLink).trim());
+            const fullName = `${displayTitle} ${srv.quality || ""}`.trim();
+            return `<div class="list-row">
+              <div class="row-info">
+                <div class="row-title">${escapeHtml(cleanText(srv.title || `Server ${idx + 1}`))}</div>
+                <div class="row-sub">${escapeHtml(srv.quality || "")}</div>
+              </div>
+              <div class="row-actions">
+                ${hasDirect ? `<button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(dLinks[0].link)}, ${safeJsonAttr(fullName)}, ${safeJsonAttr(dLinks[0].type || meta.type || "movie")})'>${ICON_DOWNLOAD}<span>Download</span></button>` : ""}
+                ${hasDirect ? `<button class="primary-btn" onclick="resolveAndPlayServer(${idx})">${ICON_PLAY}<span>Play</span></button>` : ""}
+                ${hasEps ? `<button class="ghost-btn" onclick="loadServerEpisodes(${idx})">Episodes</button>` : ""}
+              </div>
+            </div>`;
+          })
+          .join("");
+      }
+    }
+  } catch (err) {
+    document.getElementById("detailSynopsis").textContent = `Error loading metadata: ${err.message}`;
+    document.getElementById("detailServers").innerHTML = "";
+  }
+}
+
+function goBackFromDetail() {
+  navigate(state.previousTab || "home", true);
+}
+
+function closeDetailModal() {
+  if (state.currentTab === "detail") goBackFromDetail();
+}
+
+function refreshCurrentDetail() {
+  if (!state.currentDetail) return;
+  openMovieDetail(state.currentDetail, true);
+}
+
+function closeDownloadBox() {
+  const box = document.getElementById("detailDownloadBox");
+  if (box) box.style.display = "none";
+}
+function renderDetailGallery(shots) {
+  const wrap = document.getElementById("detailGalleryWrap");
+  const grid = document.getElementById("detailGalleryGrid");
+  if (!wrap || !grid) return;
+  const cleanShots = (shots || []).filter((u) => typeof u === "string" && u.startsWith("http"));
+  if (!cleanShots.length) {
+    wrap.style.display = "none";
+    return;
+  }
+  wrap.style.display = "block";
+  grid.innerHTML = cleanShots
+    .map((u) => `<div class="gallery-thumb" tabindex="0" onclick='openLightbox(${safeJsonAttr(u)})'>
+      <img loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(u)}" alt="Still" onerror="this.parentElement.remove()" />
+    </div>`)
+    .join("");
+}
+
+let _trailerReqSeq = 0;
+function _mountYoutubeEmbed(player, ytLink, vid, title) {
+  if (ytLink) ytLink.href = `https://www.youtube.com/watch?v=${encodeURIComponent(vid)}`;
+  player.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0&modestbranding=1" title="${escapeHtml(title)} Official Trailer" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+}
+
+async function renderDetailTrailer(trailerId, title, year = "") {
+  const wrap = document.getElementById("detailTrailerWrap");
+  const player = document.getElementById("detailTrailerPlayer");
+  const ytLink = document.getElementById("detailTrailerYoutubeLink");
+  if (!wrap || !player) return;
+  const cleanTitle = cleanText(title || "").replace(/\b(1080p|720p|480p|4k|web-dl|hdrip|hindi|dual audio).*$/i, "").trim();
+  const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanTitle + " official trailer")}`;
+  if (trailerId) {
+    wrap.style.display = "block";
+    _mountYoutubeEmbed(player, ytLink, trailerId, cleanTitle || "Official");
+    return;
+  }
+  if (!cleanTitle) {
+    wrap.style.display = "none";
+    return;
+  }
+  wrap.style.display = "block";
+  if (ytLink) ytLink.href = searchUrl;
+  player.innerHTML = `<div class="trailer-fallback"><div class="spinner" style="width:26px;height:26px;border-width:3px;"></div><p class="muted" style="margin:10px 0 0;">Finding official YouTube trailer...</p></div>`;
+  const seq = ++_trailerReqSeq;
+  try {
+    const res = await api(`/api/movies/trailer?title=${encodeURIComponent(cleanTitle)}&year=${encodeURIComponent(year || "")}`);
+    if (seq !== _trailerReqSeq) return;
+    if (res && res.trailerId) {
+      if (state.currentDetail?.meta) {
+        state.currentDetail.meta.trailerId = res.trailerId;
+        const shots = Array.isArray(state.currentDetail.meta.screenshots) ? [...state.currentDetail.meta.screenshots] : [];
+        if (shots.length < 4) {
+          ["hqdefault.jpg", "1.jpg", "2.jpg", "3.jpg"].forEach((f) => {
+            const u = `https://i.ytimg.com/vi/${encodeURIComponent(res.trailerId)}/${f}`;
+            if (!shots.includes(u)) shots.push(u);
+          });
+          state.currentDetail.meta.screenshots = shots.slice(0, 8);
+          renderDetailGallery(state.currentDetail.meta.screenshots);
+        }
+      }
+      _mountYoutubeEmbed(player, ytLink, res.trailerId, cleanTitle);
+    } else {
+      player.innerHTML = `<div class="trailer-fallback">
+        <p class="muted" style="margin:0 0 10px;">Trailer could not be auto-embedded for this title.</p>
+        <a class="primary-btn" href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Watch Trailer on YouTube</a>
+      </div>`;
+    }
+  } catch {
+    if (seq !== _trailerReqSeq) return;
+    player.innerHTML = `<div class="trailer-fallback">
+      <p class="muted" style="margin:0 0 10px;">Trailer could not be auto-embedded right now.</p>
+      <a class="primary-btn" href="${escapeHtml(searchUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Watch Trailer on YouTube</a>
+    </div>`;
+  }
+}
+
+function scrollToTrailer() {
+  const wrap = document.getElementById("detailTrailerWrap");
+  if (wrap && wrap.style.display !== "none") {
+    wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+  } else {
+    const t = cleanText(state.currentDetail?.meta?.title || state.currentDetail?.title || "");
+    window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(t + " official trailer")}`, "_blank", "noopener");
+  }
+}
+
+function openLightbox(url) {
+  const modal = document.getElementById("lightboxModal");
+  const img = document.getElementById("lightboxImg");
+  if (!modal || !img) return;
+  img.src = url;
+  modal.style.display = "flex";
+}
+
+function closeLightbox() {
+  const modal = document.getElementById("lightboxModal");
+  if (modal) modal.style.display = "none";
+}
+
+
+function _extractEpisodeNum(title, fallbackIdx) {
+  const m = String(title || "").match(/(?:episode|ep\.?|e)\s*0*(\d+)/i);
+  return m ? Number(m[1]) : fallbackIdx + 1;
+}
+
+function _formatBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (!b || b <= 0) return "";
+  if (b >= 1073741824) return `${(b / 1073741824).toFixed(2)} GB`;
+  return `${Math.round(b / 1048576)} MB`;
+}
+
+function _cleanEpisodeDisplayTitle(rawTitle, epNum, officialTitle) {
+  let base = cleanText(rawTitle || `Episode ${epNum}`).trim();
+  // Strip noisy .mkv/.mp4 filenames if present
+  const seM = base.match(/S0*(\d+)[ ._-]*E0*(\d+)/i);
+  if (/\.(mkv|mp4|avi|webm)/i.test(base)) {
+    base = seM ? `Episode ${Number(seM[2])} • S${String(Number(seM[1])).padStart(2, "0")}E${String(Number(seM[2])).padStart(2, "0")}` : `Episode ${epNum}`;
+  }
+  const off = cleanText(officialTitle || "").trim();
+  const isGenericOfficial = !off || /^episode\s*\d+$/i.test(off);
+  if (!isGenericOfficial && !base.toLowerCase().includes(off.toLowerCase())) {
+    return `${base} — ${off}`;
+  }
+  return base;
+}
+
+function renderEpisodeRows(episodes, seasonLabel = "") {
+  const meta = state.currentDetail?.meta || {};
+  const epMetaMap = meta.episodeMeta || {};
+  const fallbackShots = (meta.screenshots || []).filter((u) => typeof u === "string" && u.startsWith("http"));
+  const fallbackBackdrop = meta.background || meta.image || state.currentDetail?.image || "";
+  const sMatch = String(seasonLabel || "").match(/season\s*0*(\d+)|s0*(\d+)/i);
+  const seasonNum = sMatch ? Number(sMatch[1] || sMatch[2]) : null;
+  const showTitle = state.currentDetail?.displayTitle || cleanText(meta.title || state.currentDetail?.title || "");
+
+  const normalized = episodes.map((ep, i) => {
+    const rawTitle = cleanText(ep.title || `Episode ${i + 1}`);
+    const epNum = _extractEpisodeNum(rawTitle, i);
+    const official = (seasonNum && epMetaMap[`s${seasonNum}e${epNum}`]) || epMetaMap[`e${epNum}`] || null;
+    const displayTitle = _cleanEpisodeDisplayTitle(rawTitle, epNum, official?.title || "");
+    const thumb = official?.thumbnail || (fallbackShots.length ? fallbackShots[i % fallbackShots.length] : fallbackBackdrop);
+    const sizeText = _formatBytes(ep.size);
+    const subParts = [cleanText(seasonLabel || "").replace(/\s*\(\d+\s*episodes\)/i, "").trim(), sizeText].filter(Boolean);
+    return {
+      epNum,
+      epBadge: `E${String(epNum).padStart(2, "0")}`,
+      title: displayTitle,
+      overview: official?.overview || "",
+      thumbnail: thumb || fallbackBackdrop || "",
+      fallbackThumb: fallbackBackdrop || "",
+      link: ep.link,
+      type: ep.type || "series",
+      sub: subParts.join(" • "),
+      fullTitle: `${showTitle} - ${displayTitle}`,
+    };
+  });
+
+  normalized.sort((a, b) => a.epNum - b.epNum);
+  state.currentDetailEpisodes = normalized.map((ep, idx) => ({ ...ep, idx }));
+  state.episodeQueue = state.currentDetailEpisodes.map((ep) => ({
+    link: ep.link,
+    title: ep.fullTitle,
+    type: ep.type,
+  }));
+  const countEl = document.getElementById("detailEpisodeCount");
+  if (countEl) countEl.textContent = String(state.currentDetailEpisodes.length);
+  filterDetailEpisodes();
+}
+
+function fallbackEpisodeThumb(img) {
+  const fb = img.dataset.fallback || "";
+  if (fb && img.src !== fb) {
+    img.dataset.fallback = "";
+    img.src = fb;
+  } else {
+    img.remove();
+  }
+}
+
+function filterDetailEpisodes() {
+  const list = document.getElementById("detailEpisodes");
+  const q = (document.getElementById("detailEpisodeFilter")?.value || "").trim().toLowerCase();
+  const rows = (state.currentDetailEpisodes || []).filter((ep) => !q || ep.title.toLowerCase().includes(q) || (ep.overview || "").toLowerCase().includes(q));
+  if (!rows.length) {
+    list.innerHTML = `<div class="empty-state">No matching episodes found.</div>`;
+    return;
+  }
+  list.innerHTML = rows
+    .map((ep) => `<div class="list-row episode-row">
+      <div class="episode-row-left">
+        <div class="episode-thumb-box" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>
+          ${ep.thumbnail ? `<img class="episode-thumb-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(ep.thumbnail)}" data-fallback="${escapeHtml(ep.fallbackThumb || "")}" alt="" onerror="fallbackEpisodeThumb(this)" />` : ""}
+          <span class="episode-thumb-badge">${escapeHtml(ep.epBadge)}</span>
+          <span class="episode-thumb-play" aria-hidden="true">${ICON_PLAY}</span>
+        </div>
+        <div class="row-info episode-info">
+          <div class="row-title">${escapeHtml(ep.title)}</div>
+          ${ep.overview ? `<div class="row-sub episode-overview">${escapeHtml(ep.overview)}</div>` : ""}
+          ${ep.sub ? `<div class="row-sub episode-meta-line">${escapeHtml(ep.sub)}</div>` : ""}
+        </div>
+      </div>
+      <div class="row-actions episode-actions">
+        <button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>${ICON_DOWNLOAD}<span>Download</span></button>
+        <button class="primary-btn" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>${ICON_PLAY}<span>Play</span></button>
+      </div>
+    </div>`)
+    .join("");
+}
+
+async function _tryAutoExpandPackLink(packLink, seasonLabel) {
+  const packKey = `zippack::${state.currentDetail?.providerUrl || ""}::${state.currentDetail?.scraperValue || ""}::${packLink}`;
+  const hit = uiCache.episodes.get(packKey);
+  if (hit && Date.now() - hit.at < UI_CACHE_TTL_MS && Array.isArray(hit.data) && hit.data.length > 1) {
+    renderEpisodeRows(hit.data, seasonLabel);
+    return true;
+  }
+  try {
+    const res = await api("/api/movies/resolve-stream", {
+      method: "POST",
+      body: JSON.stringify({
+        provider_url: state.currentDetail.providerUrl,
+        scraper: state.currentDetail.scraperValue,
+        link: packLink,
+        type: "series",
+        meta: state.currentDetail.meta,
+      }),
+    });
+    const streams = res?.streams || [];
+    const zipSrv = streams.find(_isZipStream);
+    if (!zipSrv) return false;
+
+    const zRes = await api("/api/zip/inspect", {
+      method: "POST",
+      body: JSON.stringify({ url: zipSrv.link, headers: zipSrv.headers || {} }),
+    });
+    const entries = zRes?.entries || [];
+    if (entries.length > 1) {
+      const epList = entries.map((e) => ({
+        title: e.title,
+        link: e.stream_url,
+        downloadUrl: e.download_url,
+        type: "series",
+        isDirectProxy: true,
+      }));
+      uiCache.episodes.set(packKey, { data: epList, at: Date.now() });
+      renderEpisodeRows(epList, `${seasonLabel || "Season Pack"} (${entries.length} episodes)`);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+async function renderSelectedSeason(serverIdx) {
+  const meta = state.currentDetail?.meta;
+  const srv = meta?.linkList?.[serverIdx];
+  const wrap = document.getElementById("detailEpisodesWrap");
+  const list = document.getElementById("detailEpisodes");
+  if (!srv) {
+    wrap.style.display = "none";
+    return;
+  }
+  wrap.style.display = "block";
+
+  const dLinks = (srv.directLinks || []).filter((d) => d && d.link);
+  const epLink = (srv.episodesLink || "").trim();
+
+  // Case 1: Already has multiple individual episode links
+  if (dLinks.length > 1) {
+    renderEpisodeRows(dLinks, srv.title || "");
+    return;
+  }
+
+  // Case 2: Has episodesLink -> fetch from extension; if <= 1 returned, auto-expand ZIP pack
+  if (epLink) {
+    await loadServerEpisodes(serverIdx, dLinks);
+    if (state.currentDetailEpisodes.length === 1 && state.currentDetailEpisodes[0]?.link) {
+      const singleLink = state.currentDetailEpisodes[0].link;
+      list.innerHTML = `<span class="skel skel-row"></span><span class="skel skel-row"></span><span class="skel skel-row"></span>`;
+      const expanded = await _tryAutoExpandPackLink(singleLink, srv.title || "");
+      if (!expanded) renderEpisodeRows(state.currentDetailEpisodes, srv.title || "");
+    }
+    return;
+  }
+
+  // Case 3: Single directLink (very often a .zip season pack!) -> auto-expand all episodes immediately!
+  if (dLinks.length === 1) {
+    list.innerHTML = `<span class="skel skel-row"></span><span class="skel skel-row"></span><span class="skel skel-row"></span>`;
+    const expanded = await _tryAutoExpandPackLink(dLinks[0].link, srv.title || "");
+    if (!expanded) {
+      renderEpisodeRows(dLinks, srv.title || "");
+    }
+    return;
+  }
+
+  state.currentDetailEpisodes = [];
+  list.innerHTML = `<div class="empty-state">No episodes found for this season.</div>`;
+}
+
+async function loadServerEpisodes(serverIdx, fallbackDirectLinks = []) {
+  const srv = state.currentDetail?.meta?.linkList?.[serverIdx];
+  if (!srv || !srv.episodesLink) return;
+  const wrap = document.getElementById("detailEpisodesWrap");
+  const list = document.getElementById("detailEpisodes");
+  wrap.style.display = "block";
+  list.innerHTML = `<div class="empty-state">Loading episodes...</div>`;
+  try {
+    const params = new URLSearchParams({
+      provider_url: state.currentDetail.providerUrl,
+      scraper: state.currentDetail.scraperValue,
+      url: srv.episodesLink,
+    });
+    const epKey = `${state.currentDetail.providerUrl}::${state.currentDetail.scraperValue}::${srv.episodesLink}`;
+    const epHit = uiCache.episodes.get(epKey);
+    const { episodes } = (epHit && Date.now() - epHit.at < UI_CACHE_TTL_MS)
+      ? { episodes: epHit.data }
+      : await api(`/api/movies/episodes?${params.toString()}`).then((d) => {
+          if (d?.episodes?.length) uiCache.episodes.set(epKey, { data: d.episodes, at: Date.now() });
+          return d;
+        });
+    const realEps = (episodes || [])
+      .filter((ep) => ep && (ep.link || (ep.directLinks && ep.directLinks[0]?.link)))
+      .map((ep, i) => ({
+        title: ep.title || `Episode ${i + 1}`,
+        link: ep.link || ep.directLinks?.[0]?.link || "",
+        type: "series",
+      }));
+    if (realEps.length) {
+      renderEpisodeRows(realEps, srv.title || "");
+    } else if (fallbackDirectLinks && fallbackDirectLinks.length) {
+      renderEpisodeRows(fallbackDirectLinks, srv.title || "");
+    } else {
+      state.currentDetailEpisodes = [];
+      list.innerHTML = `<div class="empty-state">No episodes found for this season.</div>`;
+    }
+  } catch (err) {
+    if (fallbackDirectLinks && fallbackDirectLinks.length) {
+      renderEpisodeRows(fallbackDirectLinks, srv.title || "");
+    } else {
+      list.innerHTML = `<div class="empty-state">Failed: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
+function _getPrimaryDetailTarget() {
+  if (state.currentDetailEpisodes && state.currentDetailEpisodes.length) {
+    const first = state.currentDetailEpisodes[0];
+    return { link: first.link, title: first.fullTitle, type: first.type || "series", isEpisode: true };
+  }
+  const meta = state.currentDetail?.meta;
+  const firstSrv = (meta?.linkList || []).find((s) => (s.directLinks || []).some((d) => d && d.link));
+  const dl = firstSrv?.directLinks?.find((d) => d && d.link);
+  if (dl) {
+    return {
+      link: dl.link,
+      title: state.currentDetail?.displayTitle || cleanText(meta?.title || state.currentDetail?.title || "Video"),
+      type: dl.type || meta?.type || "movie",
+      isEpisode: false,
+    };
+  }
+  return null;
+}
+
+function quickPlayCurrentDetail() {
+  const target = _getPrimaryDetailTarget();
+  if (!target) return showToast("No playable source ready yet");
+  if (target.isEpisode) state.episodeIndex = 0;
+  resolveDirectLink(target.link, target.title, target.type);
+}
+
+function quickDownloadCurrentDetail() {
+  const target = _getPrimaryDetailTarget();
+  if (!target) return showToast("No downloadable source ready yet");
+  resolveForDownload(target.link, target.title, target.type);
+}
+
+function resolveAndPlayServer(serverIdx) {
+  const srv = state.currentDetail?.meta?.linkList?.[serverIdx];
+  const dl = srv?.directLinks?.[0];
+  if (!dl) return showToast("No direct stream link on this server");
+  resolveDirectLink(dl.link, state.currentDetail.displayTitle || state.currentDetail.meta?.title || state.currentDetail.title, dl.type || state.currentDetail.meta?.type || "movie");
+}
+
+
+function _isZipStream(s) {
+  if (!s) return false;
+  if (s.is_zip_pack) return true;
+  const u = decodeURIComponent(String(s.link || "")).toLowerCase();
+  return u.includes(".zip") || /\bpack\b/i.test(String(s.server || ""));
+}
+
+async function expandZipPackIntoDetail(zipStream, showTitle) {
+  const overlay = document.getElementById("resolvingOverlay");
+  const statusEl = document.getElementById("resolvingStatusText");
+  if (overlay) overlay.style.display = "flex";
+  if (statusEl) statusEl.textContent = "Reading episodes inside season ZIP pack (instant Range scan)...";
+  try {
+    const res = await api("/api/zip/inspect", {
+      method: "POST",
+      body: JSON.stringify({ url: zipStream.link, headers: zipStream.headers || {} }),
+    });
+    const entries = res.entries || [];
+    if (!entries.length) {
+      showToast(res.error || "No video episodes found inside this ZIP pack.");
+      return false;
+    }
+    const wrap = document.getElementById("detailEpisodesWrap");
+    if (wrap) wrap.style.display = "block";
+    const epList = entries.map((e) => ({
+      title: e.title,
+      filename: e.filename || "",
+      size: e.size || 0,
+      link: e.stream_url,
+      downloadUrl: e.download_url,
+      type: "series",
+      isDirectProxy: true,
+    }));
+    renderEpisodeRows(epList, `ZIP Season Pack (${entries.length} episodes)`);
+    showToast(`Found all ${entries.length} episodes inside the season pack!`);
+    wrap?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return true;
+  } catch (err) {
+    showToast(`ZIP pack read failed: ${err.message}`);
+    return false;
+  } finally {
+    if (overlay) overlay.style.display = "none";
+  }
+}
+
+async function resolveDirectLink(link, title, mediaType) {
+  const overlay = document.getElementById("resolvingOverlay");
+  const statusEl = document.getElementById("resolvingStatusText");
+  overlay.style.display = "flex";
+  statusEl.textContent = "Probing live servers & filtering dead links...";
+  try {
+    if (String(link || "").startsWith("/api/zip/stream")) {
+      const tcLink = link + (link.includes("?") ? "&" : "?") + "transcode=1";
+      openPlayer(title, "ZIP Pack Stream", [
+        { server: "Direct Stream", link, headers: {}, alreadyProxied: true },
+        { server: "Browser Compatible (MP4)", link: tcLink, headers: {}, alreadyProxied: true },
+      ], mediaType, {
+        poster: state.currentDetail?.displayPoster || state.currentDetail?.image || state.currentDetail?.meta?.image || "",
+        provider_url: state.currentDetail?.providerUrl || "",
+        scraper_value: state.currentDetail?.scraperValue || "",
+        meta_link: state.currentDetail?.link || "",
+      });
+      return;
+    }
+    if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
+      openPlayer(title, "Direct Stream", [{ server: "Direct", link, headers: {} }], mediaType, {
+        poster: state.currentDetail?.displayPoster || state.currentDetail?.image || state.currentDetail?.meta?.image || "",
+        provider_url: state.currentDetail?.providerUrl || "",
+        scraper_value: state.currentDetail?.scraperValue || "",
+        meta_link: state.currentDetail?.link || "",
+      });
+      return;
+    }
+    const res = await api("/api/movies/resolve-stream", {
+      method: "POST",
+      body: JSON.stringify({
+        provider_url: state.currentDetail.providerUrl,
+        scraper: state.currentDetail.scraperValue,
+        link,
+        type: mediaType,
+        meta: state.currentDetail.meta,
+      }),
+    });
+    if (!res.streams || !res.streams.length) {
+      showToast(res.error || "No playable streams found");
+      return;
+    }
+    const zipSrv = res.streams.find(_isZipStream);
+    const nonZip = res.streams.filter((s) => !_isZipStream(s));
+    if (zipSrv && (!nonZip.length || /pack|season/i.test(title || ""))) {
+      const expanded = await expandZipPackIntoDetail(zipSrv, title);
+      if (expanded) return;
+    }
+    if (res.is_fallback) showToast(`Auto-switched to ${res.server_title}`);
+    openPlayer(title, res.server_title || "", nonZip.length ? nonZip : res.streams, mediaType, {
+      poster: state.currentDetail.displayPoster || state.currentDetail.image || state.currentDetail.meta?.image || "",
+      provider_url: state.currentDetail.providerUrl,
+      scraper_value: state.currentDetail.scraperValue,
+      meta_link: state.currentDetail.link,
+    });
+  } catch (err) {
+    showToast(`Stream error: ${err.message}`);
+  } finally {
+    overlay.style.display = "none";
+  }
+}
+
+async function resolveForDownload(link, title, mediaType) {
+  const overlay = document.getElementById("resolvingOverlay");
+  const statusEl = document.getElementById("resolvingStatusText");
+  overlay.style.display = "flex";
+  statusEl.textContent = "Fetching download mirrors...";
+  try {
+    let streams = [];
+    if (String(link || "").startsWith("/api/zip/stream")) {
+      window.location.href = link + (link.includes("?") ? "&" : "?") + "download=1";
+      return;
+    }
+    if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
+      streams = [{ server: "Direct File", link, headers: {} }];
+    } else {
+      const res = await api("/api/movies/resolve-stream", {
+        method: "POST",
+        body: JSON.stringify({
+          provider_url: state.currentDetail.providerUrl,
+          scraper: state.currentDetail.scraperValue,
+          link,
+          type: mediaType,
+          meta: state.currentDetail.meta,
+        }),
+      });
+      streams = res.streams || [];
+    }
+    if (!streams.length) {
+      showToast("No downloadable mirrors found for this source.");
+      return;
+    }
+    const box = document.getElementById("detailDownloadBox");
+    const list = document.getElementById("detailDownloadList");
+    document.getElementById("detailDownloadTitle").textContent = `Download: ${cleanText(title)}`;
+    list.innerHTML = streams
+      .map((s, idx) => {
+        const isHls = (s.link || "").toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
+        const fname = `${cleanText(title)}${s.quality ? " " + s.quality : ""}`.trim();
+        const dlHref = downloadUrl(s.link, fname, s.headers || {});
+        return `<div class="list-row">
+          <div class="row-info">
+            <div class="row-title">${escapeHtml(s.server || `Mirror ${idx + 1}`)} ${s.quality ? `<span class="badge">${escapeHtml(s.quality)}</span>` : ""} ${isHls ? `<span class="badge">HLS</span>` : ""}</div>
+            <div class="row-sub" style="word-break:break-all;">${escapeHtml((s.link || "").slice(0, 90))}${(s.link || "").length > 90 ? "..." : ""}</div>
+          </div>
+          <div class="row-actions">
+            <button class="ghost-btn" onclick='navigator.clipboard?.writeText(${safeJsonAttr(s.link)}).then(() => showToast("Link copied!"))'>Copy URL</button>
+            <a class="primary-btn" style="text-decoration:none;" href="${escapeHtml(dlHref)}" download>${ICON_DOWNLOAD}<span>Download</span></a>
+          </div>
+        </div>`;
+      })
+      .join("");
+    box.style.display = "block";
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (err) {
+    showToast(`Download error: ${err.message}`);
+  } finally {
+    overlay.style.display = "none";
+  }
+}
+
+function downloadCurrentStream() {
+  if (!state.currentStreamUrl) return showToast("No active stream to download");
+  const title = cleanText(state.playerMeta?.title || "video");
+  const activeStream = state.playerStreams?.find((s) => s.link === state.currentStreamUrl);
+  const href = downloadUrl(state.currentStreamUrl, title, activeStream?.headers || {});
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast(`Starting download: ${title}`);
+}
+
+async function syncDetailBookmarkButton(link) {
+  const btn = document.getElementById("detailBookmarkBtn");
+  if (!btn || !link) return;
+  try {
+    const { bookmarks } = await api("/api/bookmarks");
+    const isSaved = (bookmarks || []).some((b) => b.item_key === link || b.meta_link === link);
+    btn.classList.toggle("active-bookmark", isSaved);
+    const sp = btn.querySelector("span");
+    if (sp) sp.textContent = isSaved ? "Bookmarked" : "Bookmark";
+  } catch {}
+}
+
+async function toggleCurrentBookmark() {
+  if (!state.currentDetail) return;
+  const res = await api("/api/bookmarks", {
+    method: "POST",
+    body: JSON.stringify({
+      item_key: state.currentDetail.link,
+      title: state.currentDetail.displayTitle || state.currentDetail.meta?.title || state.currentDetail.title,
+      poster: state.currentDetail.displayPoster || state.currentDetail.image || state.currentDetail.meta?.image || "",
+      media_type: state.currentDetail.meta?.type || "movie",
+      provider_url: state.currentDetail.providerUrl,
+      scraper_value: state.currentDetail.scraperValue,
+      meta_link: state.currentDetail.link,
+    }),
+  });
+  const btn = document.getElementById("detailBookmarkBtn");
+  if (btn) {
+    btn.classList.toggle("active-bookmark", Boolean(res.bookmarked));
+    const sp = btn.querySelector("span");
+    if (sp) sp.textContent = res.bookmarked ? "Bookmarked" : "Bookmark";
+  }
+  showToast(res.bookmarked ? "Added to Bookmarks" : "Removed from Bookmarks");
+}
+

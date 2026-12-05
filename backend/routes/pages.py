@@ -1,4 +1,5 @@
-from flask import Blueprint, Response, render_template
+from flask import Blueprint, Response, abort, render_template
+from backend.auth import asset_guard
 
 bp = Blueprint("pages", __name__)
 
@@ -65,3 +66,27 @@ def favicon():
         '</svg>'
     )
     return Response(svg, status=200, mimetype="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@bp.route("/terms")
+@bp.route("/privacy")
+@bp.route("/policy")
+def page_terms():
+    return render_template("base.html", initial_tab="terms")
+
+
+@bp.route("/assets/bundle/<token>.js")
+def protected_app_bundle(token: str):
+    if not asset_guard.consume_js_token(token):
+        abort(404)
+    js_body = asset_guard.get_protected_js()
+    return Response(
+        js_body,
+        status=200,
+        mimetype="application/javascript; charset=utf-8",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, private, max-age=0",
+            "Pragma": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

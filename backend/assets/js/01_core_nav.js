@@ -1,0 +1,709 @@
+const UI_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const uiCache = {
+  homeVod: null,
+  homeVodAt: 0,
+  moviesLoaded: false,
+  meta: new Map(),      // key -> { data, at }
+  episodes: new Map(),  // key -> { data, at }
+  posts: new Map(),     // key -> { data, at }
+  catalog: new Map(),   // key -> { data, at }
+  channelsLoaded: false,
+  scrollByTab: {},
+};
+
+function clearClientContentCache() {
+  uiCache.homeVod = null;
+  uiCache.homeVodAt = 0;
+  uiCache.moviesLoaded = false;
+  uiCache.channelsLoaded = false;
+  uiCache.meta.clear();
+  uiCache.episodes.clear();
+  uiCache.posts.clear();
+  uiCache.catalog.clear();
+}
+
+function cleanText(str) {
+  if (!str) return "";
+  return String(str)
+    .replace(/â€“/g, "–")
+    .replace(/â€”/g, "—")
+    .replace(/â€™/g, "’")
+    .replace(/â€˜/g, "‘")
+    .replace(/â€œ/g, "“")
+    .replace(/â€\u009d|â€/g, "”")
+    .replace(/â€¦/g, "…")
+    .replace(/Â /g, " ")
+    .replace(/Â/g, "");
+}
+
+
+const EXT_ICON_PALETTE = [
+  ["#26a69a", "#0d3b37"],
+  ["#f59e0b", "#451a03"],
+  ["#ec4899", "#500724"],
+  ["#8b5cf6", "#2e1065"],
+  ["#3b82f6", "#172554"],
+  ["#10b981", "#064e3b"],
+  ["#ef4444", "#450a0a"],
+  ["#06b6d4", "#164e63"],
+  ["#f97316", "#431407"],
+  ["#a855f7", "#3b0764"],
+  ["#14b8a6", "#134e4a"],
+  ["#eab308", "#422006"],
+];
+
+const EXT_ICON_GLYPHS = [
+  '<polygon points="9,7 18,12 9,17" fill="currentColor"/>',
+  '<rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 6v12M16 6v12" stroke="currentColor" stroke-width="1.8"/>',
+  '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 12h16M12 4a12 12 0 0 1 0 16M12 4a12 12 0 0 0 0 16" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  '<path d="M12 3l2.6 5.3 5.9.9-4.3 4.2 1 5.8L12 16.5 6.8 19.2l1-5.8L3.5 9.2l5.9-.9Z" fill="currentColor"/>',
+  '<rect x="3" y="7" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/>',
+  '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8Z" fill="currentColor"/>',
+  '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+  '<path d="M4 6h16v12H4z" fill="none" stroke="currentColor" stroke-width="2"/><polygon points="10,9 16,12 10,15" fill="currentColor"/>',
+];
+
+function _hashStr(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function renderExtensionIcon(ext, size = "md") {
+  const key = String(ext?.value || ext?.display_name || "ext");
+  const label = cleanText(ext?.display_name || ext?.value || "EX").trim();
+  const h = _hashStr(key.toLowerCase());
+  const [fg, bg] = EXT_ICON_PALETTE[h % EXT_ICON_PALETTE.length];
+  const glyph = EXT_ICON_GLYPHS[(h >> 4) % EXT_ICON_GLYPHS.length];
+  const words = label.replace(/[^a-zA-Z0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+  const initials = words.length >= 2
+    ? (words[0][0] + words[1][0]).toUpperCase()
+    : label.slice(0, 2).toUpperCase();
+  const cls = size === "sm" ? "ext-icon-wrap sm" : "ext-icon-wrap";
+  const fallbackHtml = size === "sm"
+    ? `<svg class="ext-icon-svg" viewBox="0 0 24 24">${glyph}</svg>`
+    : `<svg class="ext-icon-svg" viewBox="0 0 24 24">${glyph}</svg><span class="ext-icon-initials">${escapeHtml(initials)}</span>`;
+  const iconUrl = (ext?.icon || "").trim();
+  return `<span class="${cls}" style="--ext-fg:${fg};--ext-bg:${bg};">
+    ${iconUrl ? `<img class="ext-icon-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(iconUrl)}" alt="" onerror="this.remove()" />` : ""}
+    <span class="ext-icon-fallback">${fallbackHtml}</span>
+  </span>`;
+}
+
+const ICON_PLAY = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>';
+const ICON_STAR = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+const ICON_DOWNLOAD = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+const ICON_CHECK = '<svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
+const state = {
+  settings: {},
+  currentTab: "home",
+  previousTab: "home",
+  currentDetailEpisodes: [],
+  homeActiveRowIdx: 0,
+  homeRowPages: {},
+  currentUser: null,
+  pendingVerifyEmail: "",
+  adminSubTab: "users",
+  autoNext: true,
+  hudHideTimer: null,
+  extTab: "installed",
+  tvGroup: "All",
+  movieProviderUrl: "",
+  movieScrapers: [],
+  selectedScraper: null,
+  movieCategories: [],
+  selectedCategory: null,
+  moviePage: 1,
+  currentDetail: null,
+  playerStreams: [],
+  playerMeta: null,
+  hls: null,
+  historyTimer: null,
+  favoriteUrls: new Set(),
+  episodeQueue: [],
+  episodeIndex: -1,
+  currentStreamUrl: "",
+  historyItems: [],
+  historyFilter: "all",
+  customGroups: [],
+  hiddenChannels: [],
+  favoritesList: [],
+  groupPickerChannel: null,
+  subSource: null,
+  subOffsetMs: 0,
+  subBlobUrl: null,
+};
+
+const THEMES = ["amoled", "dark", "light"];
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+function getBrowserClientId() {
+  try {
+    let cid = localStorage.getItem("iptvmine_client_id");
+    if (!cid || cid.length < 12) {
+      cid = (crypto?.randomUUID ? crypto.randomUUID().replace(/-/g, "") : (Math.random().toString(36).slice(2) + Date.now().toString(36)));
+      localStorage.setItem("iptvmine_client_id", cid);
+    }
+    return cid;
+  } catch {
+    return "";
+  }
+}
+
+async function api(path, opts = {}) {
+  const resp = await fetch(path, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-Client-Id": getBrowserClientId(), ...(opts.headers || {}) },
+    ...opts,
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+  return data;
+}
+
+function safeJsonAttr(val) {
+  return JSON.stringify(val).replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function proxyUrl(url, headers = null) {
+  const hdrPart = headers && Object.keys(headers).length ? `&headers=${encodeURIComponent(JSON.stringify(headers))}` : "";
+  return `/api/proxy?url=${encodeURIComponent(url)}${hdrPart}`;
+}
+
+function downloadUrl(url, filename = "video", headers = null) {
+  const hdrPart = headers && Object.keys(headers).length ? `&headers=${encodeURIComponent(JSON.stringify(headers))}` : "";
+  return `/api/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename || "video")}${hdrPart}`;
+}
+
+// ── Navigation & Theme / TV Mode ────────────────────────────────────────────
+
+const TAB_ROUTES = {
+  home: { path: "/", title: "Home — IPTVMine Pro" },
+  tv: { path: "/live", title: "Live TV — IPTVMine Pro" },
+  movies: { path: "/movies", title: "Movies & Series — IPTVMine Pro" },
+  history: { path: "/history", title: "Watch History & Bookmarks — IPTVMine Pro" },
+  settings: { path: "/settings", title: "Settings — IPTVMine Pro" },
+  detail: { path: "/detail", title: "Details — IPTVMine Pro" },
+  login: { path: "/login", title: "Sign In — IPTVMine Pro" },
+  register: { path: "/register", title: "Register — IPTVMine Pro" },
+  "verify-email": { path: "/verify-email", title: "Verify Email — IPTVMine Pro" },
+  admin: { path: "/admin", title: "Admin Dashboard — IPTVMine Pro" },
+  terms: { path: "/terms", title: "Terms & Privacy — IPTVMine Pro" },
+};
+
+function tabFromPath(pathname) {
+  const p = String(pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+  if (p === "/live" || p === "/tv") return "tv";
+  if (p === "/movies") return "movies";
+  if (p === "/history" || p === "/bookmarks") return "history";
+  if (p === "/settings") return "settings";
+  if (p === "/detail") return "detail";
+  if (p === "/login") return "login";
+  if (p === "/register") return "register";
+  if (p === "/verify-email") return "verify-email";
+  if (p === "/admin") return "admin";
+  if (p === "/terms" || p === "/privacy" || p === "/policy") return "terms";
+  return "home";
+}
+
+function navigate(tab, pushUrl = true) {
+  let safeTab = TAB_ROUTES[tab] ? tab : "home";
+  if (safeTab === "detail" && !state.currentDetail) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem("iptvmine_last_detail") || "null");
+      if (saved && saved.link) {
+        openMovieDetail(saved, false);
+        return;
+      }
+    } catch {}
+    safeTab = "home";
+  }
+  if (state.currentTab && state.currentTab !== "detail") {
+    uiCache.scrollByTab[state.currentTab] = window.scrollY || 0;
+    if (safeTab === "detail") state.previousTab = state.currentTab;
+  }
+  state.currentTab = safeTab;
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${safeTab}`));
+  const activeNavTab = safeTab === "detail" ? (state.previousTab || "movies") : safeTab;
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === activeNavTab));
+
+  const routeInfo = TAB_ROUTES[safeTab];
+  document.title = routeInfo.title;
+  if (pushUrl && window.location.pathname !== routeInfo.path) {
+    window.history.pushState({ tab: safeTab }, "", routeInfo.path);
+  }
+
+  if (safeTab === "home") loadHome();
+  else if (safeTab === "tv") loadChannels();
+  else if (safeTab === "movies") loadMoviesTab();
+  else if (safeTab === "history") loadHistoryAndBookmarks();
+  else if (safeTab === "settings") loadSettingsTab();
+  else if (safeTab === "admin") initAdminPage();
+  const savedY = uiCache.scrollByTab[safeTab] || 0;
+  requestAnimationFrame(() => window.scrollTo(0, savedY));
+}
+
+window.addEventListener("popstate", (e) => {
+  const tab = e.state?.tab || tabFromPath(window.location.pathname);
+  navigate(tab, false);
+});
+
+function applyTheme(theme) {
+  const t = THEMES.includes(theme) ? theme : "amoled";
+  document.documentElement.setAttribute("data-theme", t);
+  document.getElementById("themeBtn").textContent = t.toUpperCase();
+}
+
+async function cycleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme") || "amoled";
+  const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+  applyTheme(next);
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ theme: next }) }).catch(() => {});
+}
+
+async function toggleTvMode() {
+  const enabled = !document.body.classList.contains("tv-mode");
+  document.body.classList.toggle("tv-mode", enabled);
+  document.getElementById("tvModeBtn").textContent = enabled ? "TV: ON" : "TV Mode";
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ tv_mode: enabled ? "tv" : "mobile" }) }).catch(() => {});
+}
+
+// ── Home Tab ────────────────────────────────────────────────────────────────
+
+async function loadHome(force = false) {
+  const videosEl = document.getElementById("homeMyVideos");
+  const vodEl = document.getElementById("homeVodRows");
+  const liveEl = document.getElementById("homeLiveChannels");
+
+  if (force || !uiCache.homeVod || (Date.now() - uiCache.homeVodAt >= UI_CACHE_TTL_MS)) {
+    vodEl.innerHTML = `<div class="skeleton-row">${'<div class="skeleton-card"></div>'.repeat(6)}</div>`;
+  }
+
+  // 0. Dashboard stats, Continue Watching, and Favorite Channels
+  try {
+    const [stats, histData, favData] = await Promise.all([api("/api/stats"), api("/api/history"), api("/api/favorites")]);
+    state.favoriteUrls = new Set((favData.favorites || []).map((f) => f.url));
+    document.getElementById("homeStats").innerHTML = `
+      <div class="stat-card"><div class="stat-value">${stats.providers}</div><div class="stat-label">Active Providers</div></div>
+      <div class="stat-card"><div class="stat-value">${stats.favorites}</div><div class="stat-label">Favorite Channels</div></div>
+      <div class="stat-card"><div class="stat-value">${stats.history}</div><div class="stat-label">Watched Titles</div></div>
+      <div class="stat-card"><div class="stat-value">${stats.bookmarks}</div><div class="stat-label">Bookmarks</div></div>`;
+
+    const cwEl = document.getElementById("homeContinueWatching");
+    const cwItems = (histData.history || []).slice(0, 6);
+    cwEl.innerHTML = cwItems.length
+      ? `<h2 class="sub-heading">Continue Watching</h2><div class="history-grid">${cwItems.map(renderHistoryCard).join("")}</div>`
+      : "";
+
+    const favEl = document.getElementById("homeFavorites");
+    const favs = favData.favorites || [];
+    favEl.innerHTML = favs.length
+      ? `<h2 class="sub-heading">Favorite Channels (${favs.length})</h2><div class="channel-grid">${favs.map(renderChannelCard).join("")}</div>`
+      : "";
+  } catch {}
+
+  // 1. Direct videos
+  try {
+    const { providers } = await api("/api/providers?type=VIDEO");
+    const active = providers.filter((p) => p.is_active);
+    if (active.length) {
+      videosEl.innerHTML = `<h2 class="sub-heading">My Videos</h2><div class="stack-list">${active
+        .map(
+          (v) => `<div class="list-row" tabindex="0" onclick='openPlayer(${JSON.stringify(v.name)}, "", [{link:${JSON.stringify(v.url)}, server:"Direct", headers:{}}])'>
+            <div class="row-info"><div class="row-title">${escapeHtml(v.name)}</div><div class="row-sub">${escapeHtml(v.url)}</div></div>
+            <button class="primary-btn">Play</button>
+          </div>`
+        )
+        .join("")}</div>`;
+    } else {
+      videosEl.innerHTML = "";
+    }
+  } catch {}
+
+  // 2. VOD rows (instant cache hit unless force=true)
+  try {
+    let data = !force && uiCache.homeVod && (Date.now() - uiCache.homeVodAt < UI_CACHE_TTL_MS)
+      ? uiCache.homeVod
+      : null;
+    if (!data) {
+      data = await api("/api/movies/home");
+      if (data && data.rows && data.rows.length) {
+        uiCache.homeVod = data;
+        uiCache.homeVodAt = Date.now();
+      }
+    }
+    if (data.rows && data.rows.length) {
+      if (state.homeActiveRowIdx >= data.rows.length) state.homeActiveRowIdx = 0;
+      renderHomeVodGrid(data);
+    } else {
+      vodEl.innerHTML = `<div class="empty-state">${escapeHtml(data.error || "No movies available. Add a Vega provider and install extensions in Settings.")}</div>`;
+    }
+  } catch (err) {
+    vodEl.innerHTML = `<div class="empty-state">Could not load movies: ${escapeHtml(err.message)}</div>`;
+  }
+
+  // 3. Live TV preview
+  try {
+    const chData = await api(`/api/channels${force ? "?refresh=1" : ""}`);
+    if (chData.channels && chData.channels.length) {
+      liveEl.innerHTML = `<h2 class="sub-heading">Live TV Channels (${chData.total})</h2>
+        <div class="channel-grid">${chData.channels.slice(0, 12).map(renderChannelCard).join("")}</div>`;
+    } else {
+      liveEl.innerHTML = "";
+    }
+  } catch {
+    liveEl.innerHTML = "";
+  }
+}
+
+
+function selectHomeVodRow(idx) {
+  state.homeActiveRowIdx = idx;
+  if (uiCache.homeVod) renderHomeVodGrid(uiCache.homeVod);
+}
+
+function renderHomeVodGrid(data) {
+  const vodEl = document.getElementById("homeVodRows");
+  if (!vodEl || !data || !data.rows || !data.rows.length) return;
+  const activeIdx = Math.min(state.homeActiveRowIdx || 0, data.rows.length - 1);
+  const row = data.rows[activeIdx];
+  const tabsHtml = data.rows
+    .map((r, i) => `<button class="chip ${i === activeIdx ? "active" : ""}" onclick="selectHomeVodRow(${i})">${escapeHtml(r.title)}</button>`)
+    .join("");
+  vodEl.innerHTML = `
+    <div class="home-vod-header">
+      <div class="chip-row" style="margin-bottom:0;padding-bottom:4px;">${tabsHtml}</div>
+      ${data.scraper?.display_name ? `<span class="badge">${escapeHtml(data.scraper.display_name)}</span>` : ""}
+    </div>
+    <div class="poster-grid poster-grid-portal">
+      ${(row.items || []).map((m) => renderPosterCard(m, data.provider_url, data.scraper?.value || "")).join("")}
+    </div>
+    <div class="center-bar">
+      <button class="ghost-btn" id="homeLoadMoreBtn" onclick="loadMoreHomeVod()">Load More</button>
+    </div>`;
+}
+
+async function loadMoreHomeVod() {
+  const data = uiCache.homeVod;
+  if (!data || !data.rows || !data.rows.length) return;
+  const activeIdx = Math.min(state.homeActiveRowIdx || 0, data.rows.length - 1);
+  const row = data.rows[activeIdx];
+  const nextPage = (state.homeRowPages[activeIdx] || 1) + 1;
+  const btn = document.getElementById("homeLoadMoreBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Loading..."; }
+  try {
+    const params = new URLSearchParams({
+      provider_url: data.provider_url,
+      scraper: data.scraper?.value || "",
+      filter: row.filter || "",
+      page: String(nextPage),
+    });
+    const res = await api(`/api/movies/posts?${params.toString()}`);
+    const newItems = res.items || [];
+    if (newItems.length) {
+      const existing = new Set((row.items || []).map((x) => x.link));
+      newItems.forEach((it) => { if (!existing.has(it.link)) row.items.push(it); });
+      state.homeRowPages[activeIdx] = nextPage;
+      renderHomeVodGrid(data);
+    } else {
+      showToast("No more titles in this category");
+      if (btn) { btn.disabled = false; btn.textContent = "Load More"; }
+    }
+  } catch (err) {
+    showToast(`Failed to load more: ${err.message}`);
+    if (btn) { btn.disabled = false; btn.textContent = "Load More"; }
+  }
+}
+
+function renderPosterCard(m, providerUrl, scraperValue) {
+  const payload = JSON.stringify({
+    title: m.title || "Untitled",
+    image: m.image || "",
+    link: m.link || "",
+    providerUrl,
+    scraperValue,
+  });
+  return `<div class="poster-card" tabindex="0" onclick='openMovieDetail(${payload.replace(/'/g, "&#39;")})'>
+    <div class="poster-media">
+      <img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(m.image || "")}" alt="${escapeHtml(cleanText(m.title))}" onerror="this.style.opacity=0.2" />
+      <div class="poster-hover-play" aria-hidden="true">${ICON_PLAY}</div>
+    </div>
+    <div class="poster-title" title="${escapeHtml(cleanText(m.title))}">${escapeHtml(cleanText(m.title))}</div>
+  </div>`;
+}
+
+function renderChannelCard(c, favIdx = -1) {
+  const isFav = state.favoriteUrls.has(c.url);
+  const reorderBtns = favIdx >= 0
+    ? `<button class="ch-mini-btn" title="Move Up" onclick="event.stopPropagation(); moveFavorite(${favIdx}, -1)">&#9650;</button>
+       <button class="ch-mini-btn" title="Move Down" onclick="event.stopPropagation(); moveFavorite(${favIdx}, 1)">&#9660;</button>`
+    : "";
+  return `<div class="channel-card" tabindex="0" onclick='openPlayer(${safeJsonAttr(c.name)}, ${safeJsonAttr(c.group)}, ${safeJsonAttr([{link: c.url, server: c.source || "Live TV", headers: c.headers || {}}])}, "live")'>
+    <img class="channel-logo" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(c.logo || "")}" alt="" onerror="this.style.visibility='hidden'" />
+    <div class="channel-meta">
+      <div class="channel-name">${escapeHtml(cleanText(c.name))}</div>
+      <div class="channel-group">${escapeHtml(cleanText(c.group))}</div>
+    </div>
+    <div class="channel-actions">
+      ${reorderBtns}
+      <button class="ch-mini-btn ${isFav ? "active" : ""}" title="Favorite channel" onclick='event.stopPropagation(); toggleFavoriteChannel(${safeJsonAttr(c)}, this)'>${ICON_STAR}</button>
+      <button class="ch-mini-btn" title="Add to Custom Group" onclick='event.stopPropagation(); openGroupPicker(${safeJsonAttr(c)})'>+Grp</button>
+      <button class="ch-mini-btn" title="Hide channel" onclick='event.stopPropagation(); hideChannel(${safeJsonAttr(c.url)}, ${safeJsonAttr(c.name)})'>Hide</button>
+    </div>
+  </div>`;
+}
+
+async function toggleFavoriteChannel(ch, btn) {
+  try {
+    const res = await api("/api/favorites", { method: "POST", body: JSON.stringify(ch) });
+    if (res.favorited) state.favoriteUrls.add(ch.url);
+    else state.favoriteUrls.delete(ch.url);
+    if (btn) btn.classList.toggle("active", Boolean(res.favorited));
+    showToast(res.favorited ? "Added to Favorites" : "Removed from Favorites");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+// ── Live TV Tab ─────────────────────────────────────────────────────────────
+
+let tvSearchTimer = null;
+function debouncedLoadChannels() {
+  clearTimeout(tvSearchTimer);
+  tvSearchTimer = setTimeout(() => loadChannels(false), 260);
+}
+
+async function loadChannels(force = false) {
+  const grid = document.getElementById("tvChannelGrid");
+  const chips = document.getElementById("tvGroupChips");
+  const q = document.getElementById("tvSearchInput").value.trim();
+  grid.innerHTML = `<div class="empty-state">Loading channels...</div>`;
+
+  try {
+    const [cgRes, hidRes, favRes] = await Promise.all([
+      api("/api/custom-groups"),
+      api("/api/channels/hidden"),
+      api("/api/favorites"),
+    ]);
+    state.customGroups = cgRes.groups || [];
+    state.hiddenChannels = hidRes.hidden || [];
+    state.favoritesList = favRes.favorites || [];
+    state.favoriteUrls = new Set(state.favoritesList.map((f) => f.url));
+
+    const hidBtn = document.getElementById("hiddenChannelsBtn");
+    if (hidBtn) hidBtn.textContent = `Hidden (${state.hiddenChannels.length})`;
+
+    const isCustom = state.tvGroup.startsWith("custom:");
+    const isFavTab = state.tvGroup === "__favorites__";
+
+    const params = new URLSearchParams();
+    if (force) params.set("refresh", "1");
+    if (state.tvGroup && state.tvGroup !== "All" && !isCustom && !isFavTab) params.set("group", state.tvGroup);
+    if (q) params.set("q", q);
+    const data = await api(`/api/channels?${params.toString()}`);
+
+    const chipParts = [
+      `<button class="chip ${state.tvGroup === "All" ? "active" : ""}" onclick='selectTvGroup("All")'>All</button>`,
+      `<button class="chip custom-chip ${isFavTab ? "active" : ""}" onclick='selectTvGroup("__favorites__")'>Favorites (${state.favoritesList.length})</button>`,
+    ];
+    state.customGroups.forEach((cg) => {
+      const key = `custom:${cg.id}`;
+      chipParts.push(`<button class="chip custom-chip ${state.tvGroup === key ? "active" : ""}" onclick='selectTvGroup(${safeJsonAttr(key)})'>${escapeHtml(cg.name)} (${(cg.channels || []).length})</button>`);
+    });
+    (data.groups || []).forEach((g) => {
+      chipParts.push(`<button class="chip ${g === state.tvGroup ? "active" : ""}" onclick='selectTvGroup(${safeJsonAttr(g)})'>${escapeHtml(g)}</button>`);
+    });
+    chips.innerHTML = chipParts.join("");
+
+    let displayChannels = data.channels || [];
+    if (isFavTab) {
+      displayChannels = state.favoritesList.filter((c) => !q || cleanText(c.name).toLowerCase().includes(q.toLowerCase()));
+      grid.innerHTML = displayChannels.length
+        ? displayChannels.map((c, idx) => renderChannelCard(c, idx)).join("")
+        : `<div class="empty-state">No favorite channels yet. Click the star on any channel to pin it here and reorder.</div>`;
+    } else if (isCustom) {
+      const gid = Number(state.tvGroup.split(":")[1]);
+      const grp = state.customGroups.find((g) => g.id === gid);
+      const list = (grp?.channels || []).filter((c) => !q || cleanText(c.name).toLowerCase().includes(q.toLowerCase()));
+      grid.innerHTML = list.length
+        ? list.map((c) => renderChannelCard(c)).join("")
+        : `<div class="empty-state">No channels in "${escapeHtml(grp?.name || "Group")}" yet. Click "+Grp" on any channel to add it here.</div>`;
+    } else if (!displayChannels.length) {
+      grid.innerHTML = `<div class="empty-state">No Live TV channels found. Add an IPTV M3U playlist in Settings &gt; Manage Providers.</div>`;
+    } else {
+      grid.innerHTML = displayChannels.map((c) => renderChannelCard(c)).join("");
+    }
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state">Failed to load channels: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function selectTvGroup(group) {
+  state.tvGroup = group;
+  loadChannels(false);
+}
+
+// ── Movies & Series Tab ─────────────────────────────────────────────────────
+
+async function loadMoviesTab(force = false) {
+  const scraperChips = document.getElementById("movieScraperChips");
+  const grid = document.getElementById("movieGrid");
+  if (!force && uiCache.moviesLoaded && grid.children.length > 0 && state.selectedScraper) {
+    return;
+  }
+  try {
+    const extData = await api("/api/extensions");
+    state.movieProviderUrl = extData.provider_url || "";
+    const installed = (extData.extensions || []).filter((e) => e.installed);
+    state.movieScrapers = installed;
+
+    if (!state.movieProviderUrl) {
+      scraperChips.innerHTML = "";
+      grid.innerHTML = `<div class="empty-state">Add a Vega Movies provider in Settings to browse movies and series.</div>`;
+      return;
+    }
+    if (!installed.length) {
+      scraperChips.innerHTML = "";
+      grid.innerHTML = `<div class="empty-state">No extensions installed. Go to Settings &gt; Extensions Manager to install scrapers.</div>`;
+      return;
+    }
+
+    if (!state.selectedScraper || !installed.some((s) => s.value === state.selectedScraper.value)) {
+      state.selectedScraper = installed[0];
+    }
+
+    scraperChips.innerHTML = installed
+      .map(
+        (s) => `<button class="chip ${s.value === state.selectedScraper.value ? "active" : ""}" onclick='selectMovieScraper(${JSON.stringify(s.value)})'>${renderExtensionIcon(s, "sm")}<span>${escapeHtml(s.display_name)}</span></button>`
+      )
+      .join("");
+
+    await loadMovieCatalogAndPosts();
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state">Error: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function selectMovieScraper(val) {
+  state.selectedScraper = state.movieScrapers.find((s) => s.value === val) || state.movieScrapers[0];
+  state.selectedCategory = null;
+  state.moviePage = 1;
+  loadMoviesTab(true);
+}
+
+async function loadMovieCatalogAndPosts() {
+  const catChips = document.getElementById("movieCategoryChips");
+  const grid = document.getElementById("movieGrid");
+  grid.innerHTML = `<div class="empty-state">Loading catalog...</div>`;
+  try {
+    const params = new URLSearchParams({
+      provider_url: state.movieProviderUrl,
+      scraper: state.selectedScraper.value,
+    });
+    const catKey = `${state.movieProviderUrl}::${state.selectedScraper.value}`;
+    const catHit = uiCache.catalog.get(catKey);
+    const catData = (catHit && Date.now() - catHit.at < UI_CACHE_TTL_MS)
+      ? catHit.data
+      : await api(`/api/movies/catalog?${params.toString()}`).then((d) => {
+          if (d?.catalog?.length) uiCache.catalog.set(catKey, { data: d, at: Date.now() });
+          return d;
+        });
+    state.movieCategories = catData.catalog || [];
+    if (!state.selectedCategory && state.movieCategories.length) {
+      state.selectedCategory = state.movieCategories[0];
+    }
+    catChips.innerHTML = state.movieCategories
+      .map(
+        (c, i) => `<button class="chip ${state.selectedCategory && c.filter === state.selectedCategory.filter ? "active" : ""}" onclick="selectMovieCategory(${i})">${escapeHtml(c.title)}</button>`
+      )
+      .join("");
+    await fetchMoviePosts(1, false);
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state">Catalog error: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function selectMovieCategory(idx) {
+  state.selectedCategory = state.movieCategories[idx];
+  state.moviePage = 1;
+  loadMovieCatalogAndPosts();
+}
+
+async function fetchMoviePosts(page = 1, append = false) {
+  const grid = document.getElementById("movieGrid");
+  const moreBar = document.getElementById("movieLoadMoreBar");
+  if (!append) grid.innerHTML = `<div class="empty-state">Loading titles...</div>`;
+
+  try {
+    const params = new URLSearchParams({
+      provider_url: state.movieProviderUrl,
+      scraper: state.selectedScraper.value,
+      filter: state.selectedCategory?.filter || "",
+      page: String(page),
+    });
+    const postKey = `${state.movieProviderUrl}::${state.selectedScraper.value}::${state.selectedCategory?.filter || ""}::${page}`;
+    const postHit = uiCache.posts.get(postKey);
+    const data = (postHit && Date.now() - postHit.at < UI_CACHE_TTL_MS)
+      ? postHit.data
+      : await api(`/api/movies/posts?${params.toString()}`).then((d) => {
+          if (d?.items?.length) uiCache.posts.set(postKey, { data: d, at: Date.now() });
+          return d;
+        });
+    uiCache.moviesLoaded = true;
+    const html = (data.items || [])
+      .map((m) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value))
+      .join("");
+    if (append) grid.insertAdjacentHTML("beforeend", html);
+    else grid.innerHTML = html || `<div class="empty-state">No titles found in this category.</div>`;
+    state.moviePage = page;
+    moreBar.style.display = (data.items || []).length >= 10 ? "block" : "none";
+  } catch (err) {
+    if (!append) grid.innerHTML = `<div class="empty-state">Failed to load movies: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function loadMoreMovies() {
+  fetchMoviePosts(state.moviePage + 1, true);
+}
+
+async function searchMovies() {
+  const q = document.getElementById("movieSearchInput").value.trim();
+  if (!q) return fetchMoviePosts(1, false);
+  if (!state.selectedScraper) return showToast("Install an extension first");
+  const grid = document.getElementById("movieGrid");
+  grid.innerHTML = `<div class="empty-state">Searching "${escapeHtml(q)}"...</div>`;
+  try {
+    const params = new URLSearchParams({
+      provider_url: state.movieProviderUrl,
+      scraper: state.selectedScraper.value,
+      q,
+    });
+    const data = await api(`/api/movies/search?${params.toString()}`);
+    grid.innerHTML =
+      (data.items || []).map((m) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value)).join("") ||
+      `<div class="empty-state">No results for "${escapeHtml(q)}".</div>`;
+    document.getElementById("movieLoadMoreBar").style.display = "none";
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state">Search error: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
