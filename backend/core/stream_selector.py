@@ -24,7 +24,7 @@ DEAD_MARKERS = (
     "google drive - virus scan warning",
 )
 
-ARCHIVE_EXTS = (".zip", ".rar", ".7z", ".tar", ".gz", ".torrent", ".apk", ".exe")
+ARCHIVE_EXTS = (".rar", ".7z", ".tar", ".gz", ".torrent", ".apk", ".exe")
 DOWNLOAD_ONLY_HINTS = ("download only", "download-only", "gdrive (download", "gdflix", "gdtot")
 
 
@@ -34,7 +34,7 @@ def classify_probe(status_code: int, content_type: str, head_bytes: bytes, url: 
     url_clean = (url or "").lower().split("?")[0]
     if any(url_clean.endswith(ext) for ext in ARCHIVE_EXTS):
         return "DEAD", 9
-    if any(t in ct for t in ("application/zip", "application/x-rar", "application/pdf", "image/")):
+    if any(t in ct for t in ("application/x-rar", "application/pdf", "image/")):
         return "DEAD", 9
 
     head_lower = head_bytes.decode("latin-1", errors="ignore").lstrip().lower()
@@ -51,6 +51,10 @@ def classify_probe(status_code: int, content_type: str, head_bytes: bytes, url: 
         )
         if is_html or is_dead_text or is_error_json:
             return "DEAD", 9
+
+        # Detect HTTP-Range-streamable .zip season packs (VLC-style remote ZIP streaming!)
+        if head_bytes[:4] == b"PK\x03\x04" or "application/zip" in ct or ".zip" in (url or "").lower():
+            return "ZIP_PACK", 2
 
         # Browser playability scoring
         is_ebml_mkv = head_bytes[:4] == b"\x1a\x45\xdf\xa3"
@@ -113,7 +117,7 @@ def filter_and_rank_playable(streams: list[dict], prefer_h264: bool = True, time
             except Exception:
                 results.append((idx, head[idx], "RECOVERABLE", 2, 99999.0))
 
-    tier_rank = {"FAST_LIVE": 0, "RECOVERABLE": 1, "DEAD": 2}
+    tier_rank = {"FAST_LIVE": 0, "ZIP_PACK": 1, "RECOVERABLE": 2, "DEAD": 3}
 
     def download_only_penalty(s: dict) -> int:
         label = f"{s.get('server', '')} {s.get('quality', '')}".lower()
@@ -139,4 +143,10 @@ def filter_and_rank_playable(streams: list[dict], prefer_h264: bool = True, time
             r[4] + r[0] * 60.0,
         )
     )
-    return [r[1] for r in playable] + tail
+    out = []
+    for r in playable:
+        item = dict(r[1])
+        if r[2] == "ZIP_PACK":
+            item["is_zip_pack"] = True
+        out.append(item)
+    return out + tail
