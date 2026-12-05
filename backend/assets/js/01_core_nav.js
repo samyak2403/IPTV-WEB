@@ -297,7 +297,7 @@ async function loadHome(force = false) {
   const liveEl = document.getElementById("homeLiveChannels");
 
   if (force || !uiCache.homeVod || (Date.now() - uiCache.homeVodAt >= UI_CACHE_TTL_MS)) {
-    vodEl.innerHTML = `<div class="skeleton-row">${'<div class="skeleton-card"></div>'.repeat(6)}</div>`;
+    vodEl.innerHTML = `<div class="poster-grid poster-grid-portal">${'<div class="skeleton-card"></div>'.repeat(6)}</div>`;
   }
 
   // 0. Dashboard stats, Continue Watching, and Favorite Channels
@@ -397,7 +397,7 @@ function renderHomeVodGrid(data) {
       ${data.scraper?.display_name ? `<span class="badge">${escapeHtml(data.scraper.display_name)}</span>` : ""}
     </div>
     <div class="poster-grid poster-grid-portal">
-      ${(row.items || []).map((m) => renderPosterCard(m, data.provider_url, data.scraper?.value || "")).join("")}
+      ${(row.items || []).map((m, idx) => renderPosterCard(m, data.provider_url, data.scraper?.value || "", { categoryTitle: row.title || "", sourceView: "home", index: idx })).join("")}
     </div>
     <div class="center-bar">
       <button class="ghost-btn" id="homeLoadMoreBtn" onclick="loadMoreHomeVod()">Load More</button>
@@ -436,21 +436,84 @@ async function loadMoreHomeVod() {
   }
 }
 
-function renderPosterCard(m, providerUrl, scraperValue) {
-  const payload = JSON.stringify({
+function formatPosterCardTitle(raw) {
+  const cleaned = cleanText(raw || "").trim();
+  if (!cleaned) return "Untitled";
+  let shortTitle = cleaned
+    .replace(/^(download|watch\s+online|watch)\s+/i, "")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\b(DS4K|4K\s*UHD|4K|2160p|1080p|720p|480p|360p|WEB-?DL|WEBRip|HDRip|HQ-?HDTC|HDTC|HDCAM|CAMRip|Pre-?DVD|BluRay|BDRip|DVDRip|x264|x265|HEVC|10bit|ESub|ESubs|Dual\s*Audio|Multi\s*Audio|Full\s*Movie|Hindi\s*Dubbed|Hindi|Tamil|Telugu|Malayalam|Kannada|Marathi|Punjabi|Bengali|English|Uncut|Extended|Org|NF|AMZN|\|.*$).*$/i, "")
+    .replace(/\(\s*(19|20)\d{2}\s*\)\s*$/, "")
+    .replace(/[\s•–—|:,-]+$/, "")
+    .replace(/\(\s*$/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return shortTitle || cleaned;
+}
+
+function resolvePosterCardBadge(m, ctx = {}) {
+  const explicit = cleanText(m?.badge || m?.tag || "").trim();
+  if (explicit) return explicit;
+
+  const rawTitle = cleanText(m?.title || "");
+  const catTitle = cleanText(ctx?.categoryTitle || "").trim();
+  const sourceView = String(ctx?.sourceView || "").toLowerCase();
+
+  const isRecentCat = /\b(latest|recent|new(\s+(release|added|arrival|movie|upload))?|just\s+added|fresh)\b/i.test(catTitle);
+  const isTrendingCat = /\b(trending|popular|top\s*\d*|hot|featured|must\s*watch)\b/i.test(catTitle);
+  const isUpcomingCat = /\b(upcoming|coming\s+soon)\b/i.test(catTitle);
+
+  if (/\b(s0?\d+\s*e0?\d+|ep(isode)?\s*\d+)\b/i.test(rawTitle)) return "New Episode";
+  if (/\b(season\s*\d+|s0?\d+)\b/i.test(rawTitle)) return "New Season";
+  if (/\b(4k|2160p|uhd|ds4k)\b/i.test(rawTitle)) return "4K UHD";
+
+  if (isRecentCat) return "Recently added";
+  if (isTrendingCat) return "Trending";
+  if (isUpcomingCat) return "Coming soon";
+
+  if (/\b(web\s*series|tv\s*series|series|k-?drama|anime)\b/i.test(rawTitle) || /\b(series|tv\s*show|k-?drama|anime)\b/i.test(catTitle)) {
+    return "Web Series";
+  }
+  if (/\b(1080p|bluray|bdrip|remux)\b/i.test(rawTitle)) return "1080p HD";
+  if (/\b(dual\s*audio|multi\s*audio)\b/i.test(rawTitle)) return "Dual Audio";
+  if (/\b(web-?dl|webrip)\b/i.test(rawTitle)) return "WEB-DL";
+  if (/\b(hq-?hdtc|hdtc|hdcam|camrip|pre-?dvd)\b/i.test(rawTitle)) return "Pre-DVD";
+  if (/\b(720p|hdrip)\b/i.test(rawTitle)) return "HD";
+
+  if (sourceView === "bookmarks") return "Saved";
+  if (sourceView === "home") return "Recently added";
+  if (sourceView === "movies") {
+    const cleanCat = catTitle.replace(/^[^a-zA-Z0-9]+/, "").trim();
+    if (cleanCat && cleanCat.length <= 16) return cleanCat;
+    return "Recently added";
+  }
+  return "";
+}
+
+function renderPosterCard(m, providerUrl, scraperValue, ctx = {}) {
+  const rawTitle = cleanText(m.title || "Untitled");
+  const displayTitle = formatPosterCardTitle(rawTitle);
+  const badge = resolvePosterCardBadge(m, ctx);
+  const initial = (displayTitle.trim()[0] || "M").toUpperCase();
+  const imgUrl = (m.image || "").trim();
+  const payload = safeJsonAttr({
     title: m.title || "Untitled",
-    image: m.image || "",
+    image: imgUrl,
     link: m.link || "",
     providerUrl,
     scraperValue,
   });
-  return `<div class="poster-card" tabindex="0" onclick='openMovieDetail(${payload.replace(/'/g, "&#39;")})'>
+  return `<div class="poster-card" role="button" tabindex="0" aria-label="${escapeHtml(displayTitle)}" onclick='openMovieDetail(${payload})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();openMovieDetail(${payload});}'>
     <div class="poster-media">
-      <img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(m.image || "")}" alt="${escapeHtml(cleanText(m.title))}" onerror="this.style.opacity=0.2" />
+      <div class="poster-fallback" aria-hidden="true">${escapeHtml(initial)}</div>
+      ${imgUrl ? `<img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(displayTitle)}" onerror="this.remove()" />` : ""}
+      <div class="poster-scrim" aria-hidden="true"></div>
       <div class="poster-hover-play" aria-hidden="true">${ICON_PLAY}</div>
+      ${badge ? `<div class="poster-badge">${escapeHtml(badge)}</div>` : ""}
     </div>
-    <div class="poster-title" title="${escapeHtml(cleanText(m.title))}">${escapeHtml(cleanText(m.title))}</div>
+    <div class="poster-title" title="${escapeHtml(rawTitle)}">${escapeHtml(displayTitle)}</div>
   </div>`;
+}
 }
 
 function renderChannelCard(c, favIdx = -1) {
@@ -653,7 +716,7 @@ function selectMovieCategory(idx) {
 async function fetchMoviePosts(page = 1, append = false) {
   const grid = document.getElementById("movieGrid");
   const moreBar = document.getElementById("movieLoadMoreBar");
-  if (!append) grid.innerHTML = `<div class="empty-state">Loading titles...</div>`;
+  if (!append) grid.innerHTML = '<div class="skeleton-card"></div>'.repeat(10);
 
   try {
     const params = new URLSearchParams({
@@ -671,8 +734,9 @@ async function fetchMoviePosts(page = 1, append = false) {
           return d;
         });
     uiCache.moviesLoaded = true;
+    const catTitle = state.selectedCategory?.title || "";
     const html = (data.items || [])
-      .map((m) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value))
+      .map((m, idx) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value, { categoryTitle: catTitle, sourceView: "movies", index: idx }))
       .join("");
     if (append) grid.insertAdjacentHTML("beforeend", html);
     else grid.innerHTML = html || `<div class="empty-state">No titles found in this category.</div>`;
@@ -701,7 +765,7 @@ async function searchMovies() {
     });
     const data = await api(`/api/movies/search?${params.toString()}`);
     grid.innerHTML =
-      (data.items || []).map((m) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value)).join("") ||
+      (data.items || []).map((m, idx) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value, { categoryTitle: "", sourceView: "search", index: idx })).join("") ||
       `<div class="empty-state">No results for "${escapeHtml(q)}".</div>`;
     document.getElementById("movieLoadMoreBar").style.display = "none";
   } catch (err) {

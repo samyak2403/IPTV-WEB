@@ -279,8 +279,13 @@ async function loadHistoryAndBookmarks() {
 
     bEl.innerHTML = bookmarks.length
       ? bookmarks
-          .map((b) =>
-            renderPosterCard({ title: b.title, image: b.poster, link: b.meta_link }, b.provider_url, b.scraper_value)
+          .map((b, idx) =>
+            renderPosterCard(
+              { title: b.title, image: b.poster, link: b.meta_link },
+              b.provider_url,
+              b.scraper_value,
+              { categoryTitle: "", sourceView: "bookmarks", index: idx }
+            )
           )
           .join("")
       : `<div class="empty-state">No saved bookmarks yet. Open any movie or series and click Bookmark to save it here.</div>`;

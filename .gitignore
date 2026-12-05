@@ -1,7 +1,8 @@
-﻿__pycache__/
+__pycache__/
 *.py[cod]
 .venv/
 venv/
+.idea/
 iptvmine.db
 iptvmine.db-journal
 uploads/

@@ -1409,15 +1409,22 @@ h1, h2, h3, .brand-name, .detail-page-title {
   flex-shrink: 0;
 }
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
-  color: #fff;
+  background: transparent;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 14px rgba(38, 166, 154, 0.35);
+  box-shadow: 0 4px 14px rgba(108, 76, 255, 0.32);
+  flex-shrink: 0;
+}
+.brand-mark-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .brand-name {
   font-weight: 800;
@@ -2543,4 +2550,260 @@ html[data-theme="light"] .legal-theme-policy .legal-hero {
 }
 .legal-footer-links .legal-footer-link {
   margin-bottom: 0;
+}
+
+/* ── Cinematic Frameless Poster Card System (v2.6.0) ── */
+.poster-grid,
+.poster-grid-portal {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 20px 18px;
+  align-items: start;
+}
+
+.poster-grid .poster-card,
+.poster-grid-portal .poster-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.poster-grid .poster-card:hover,
+.poster-grid-portal .poster-card:hover {
+  transform: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.poster-grid .poster-card:focus-visible,
+.poster-grid-portal .poster-card:focus-visible {
+  outline: none;
+}
+
+.poster-card .poster-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.22s ease,
+              border-color 0.22s ease;
+}
+
+html[data-theme="light"] .poster-card .poster-media {
+  border-color: rgba(19, 32, 42, 0.1);
+  box-shadow: 0 8px 20px rgba(19, 32, 42, 0.14);
+}
+
+.poster-card:hover .poster-media {
+  transform: translateY(-4px);
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.56);
+}
+
+html[data-theme="light"] .poster-card:hover .poster-media {
+  border-color: rgba(19, 32, 42, 0.24);
+  box-shadow: 0 14px 28px rgba(19, 32, 42, 0.2);
+}
+
+.poster-card:focus-visible .poster-media {
+  transform: translateY(-4px);
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent);
+}
+
+.poster-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.1rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--muted);
+  background: linear-gradient(155deg, var(--surface) 0%, var(--surface-2) 100%);
+  user-select: none;
+}
+
+.poster-card .poster-media .poster-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.poster-card:hover .poster-media .poster-img,
+.poster-card:focus-visible .poster-media .poster-img {
+  transform: scale(1.045);
+}
+
+.poster-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44%;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.56) 100%);
+}
+
+.poster-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  z-index: 3;
+  min-width: 78%;
+  max-width: calc(100% - 14px);
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #e50914;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+}
+
+.poster-card .poster-hover-play {
+  top: 10px;
+  right: 10px;
+  bottom: auto;
+  z-index: 4;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  transform: scale(0.92);
+}
+
+.poster-card:hover .poster-hover-play,
+.poster-card:focus-visible .poster-hover-play {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.poster-grid .poster-title,
+.poster-grid-portal .poster-title {
+  padding: 9px 2px 2px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  line-height: 1.32;
+  color: var(--text);
+  text-align: left;
+  min-height: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  transition: color 0.16s ease;
+}
+
+.poster-card:hover .poster-title,
+.poster-card:focus-visible .poster-title {
+  color: var(--text);
+}
+
+.poster-grid .skeleton-card,
+.poster-grid-portal .skeleton-card {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+}
+
+/* Balanced Responsive Density: 6 (wide) -> 5 (desktop) -> 4 (laptop) -> 3 (tablet) -> 2 (phone) */
+@media (min-width: 1520px) {
+  .poster-grid,
+  .poster-grid-portal {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 22px 20px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .poster-grid,
+  .poster-grid-portal {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px 16px;
+  }
+}
+
+@media (max-width: 880px) {
+  .poster-grid,
+  .poster-grid-portal {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px 14px;
+  }
+}
+
+@media (max-width: 600px) {
+  .poster-grid,
+  .poster-grid-portal {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 12px;
+  }
+  .poster-badge {
+    font-size: 0.74rem;
+    padding: 4px 8px;
+    min-width: 80%;
+  }
+  .poster-grid .poster-title,
+  .poster-grid-portal .poster-title {
+    font-size: 0.86rem;
+    padding-top: 7px;
+  }
+}
+
+/* TV D-pad mode adaptation for frameless poster cards */
+body.tv-mode .poster-grid,
+body.tv-mode .poster-grid-portal {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 24px 20px;
+}
+
+body.tv-mode .poster-card:focus-visible {
+  outline: none;
+  box-shadow: none;
+  transform: none;
+}
+
+body.tv-mode .poster-card:focus-visible .poster-media {
+  outline: 4px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 8px var(--accent), 0 18px 36px rgba(0, 0, 0, 0.6);
+  transform: scale(1.04);
 }
