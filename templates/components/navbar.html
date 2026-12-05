@@ -1,0 +1,14 @@
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand" tabindex="0" onclick="navigate('home')">
+        <span class="brand-dot"></span>
+        <span>IPTVMine Pro</span>
+        <span class="brand-badge">WEB</span>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" title="Global Search (/)" onclick="openGlobalSearch()"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Search</span></button>
+        <button class="icon-btn" id="tvModeBtn" title="Toggle TV 10ft Mode" onclick="toggleTvMode()">TV Mode</button>
+        <button class="icon-btn" id="themeBtn" title="Cycle Theme (AMOLED / Dark / Light)" onclick="cycleTheme()">AMOLED</button>
+        <button class="primary-btn" onclick="openAddProviderModal()">+ Add Provider</button>
+      </div>
+    </header>

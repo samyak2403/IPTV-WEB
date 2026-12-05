@@ -1,0 +1,75 @@
+  <!-- Full-Screen Video Player Modal -->
+  <div class="player-backdrop" id="playerModal" style="display:none;">
+    <div class="player-header">
+      <div class="player-title-wrap">
+        <strong id="playerTitle">Now Playing</strong>
+        <span class="muted" id="playerSubtitle"></span>
+      </div>
+      <div class="player-controls-top">
+        <button class="icon-btn" id="prevEpBtn" title="Previous Episode" onclick="playAdjacentEpisode(-1)" style="display:none;">Prev Ep</button>
+        <button class="icon-btn" id="nextEpBtn" title="Next Episode" onclick="playAdjacentEpisode(1)" style="display:none;">Next Ep</button>
+        <button class="icon-btn" title="Download active video" onclick="downloadCurrentStream()">Download</button>
+        <button class="icon-btn" title="Copy direct stream URL (for VLC/MX Player)" onclick="copyCurrentStreamUrl()">Copy URL</button>
+        <button class="icon-btn" title="Rewind 10s" onclick="seekPlayer(-10)">-10s</button>
+        <button class="icon-btn" title="Forward 10s" onclick="seekPlayer(10)">+10s</button>
+        <select id="playerSpeedSelect" class="text-input compact mini" title="Playback Speed" onchange="setPlayerSpeed(this.value)">
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+        </select>
+        <button class="icon-btn" title="Picture-in-Picture" onclick="togglePiP()">PiP</button>
+        <button class="icon-btn" title="Fullscreen" onclick="toggleFullscreen()">Full</button>
+        <select id="playerQualitySelect" class="text-input compact mini" title="HLS Video Quality" onchange="setHlsQuality(this.value)" style="display:none;"></select>
+        <select id="playerAudioSelect" class="text-input compact mini" title="Audio Track" onchange="setHlsAudioTrack(this.value)" style="display:none;"></select>
+        <button class="icon-btn" id="ccToggleBtn" title="Subtitles (.srt / .vtt)" onclick="toggleSubtitlePanel()">CC</button>
+        <select id="playerServerSelect" class="text-input compact" onchange="switchPlayerStream(this.value)" style="display:none;"></select>
+        <button class="danger-btn" onclick="closePlayer()">Close</button>
+      </div>
+    </div>
+    <div class="player-stage">
+      <video id="videoPlayer" controls autoplay playsinline></video>
+      <div class="subtitle-panel" id="subtitlePanel" style="display:none;">
+        <div class="card-head" style="margin-bottom:10px;">
+          <strong>Subtitles (.srt / .vtt)</strong>
+          <button class="icon-btn" style="padding:4px 8px;" onclick="toggleSubtitlePanel()">Close</button>
+        </div>
+        <div class="form-group">
+          <label for="subFileInput">Load local .srt or .vtt file</label>
+          <input type="file" id="subFileInput" class="text-input" accept=".srt,.vtt" onchange="loadLocalSubtitle(this)" />
+        </div>
+        <div class="form-group">
+          <label for="subUrlInput">Or remote subtitle URL</label>
+          <div class="inline-controls">
+            <input type="url" id="subUrlInput" class="text-input" placeholder="https://example.com/movie.srt" />
+            <button class="primary-btn" onclick="loadRemoteSubtitle()">Load</button>
+          </div>
+        </div>
+        <div class="sub-style-grid">
+          <div class="form-group">
+            <label for="subSizeRange">Font Size (<span id="subSizeVal">22px</span>)</label>
+            <input type="range" id="subSizeRange" min="14" max="38" value="22" oninput="applySubtitleStyle()" />
+          </div>
+          <div class="form-group">
+            <label for="subColorSelect">Color</label>
+            <select id="subColorSelect" class="text-input" onchange="applySubtitleStyle()">
+              <option value="#ffffff" selected>White</option>
+              <option value="#ffd54f">Yellow</option>
+              <option value="#4dd0e1">Cyan</option>
+              <option value="#a5d6a7">Green</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Sync Offset (<span id="subOffsetVal">0.0s</span>)</label>
+            <div class="inline-controls">
+              <button class="ghost-btn" onclick="shiftSubtitleOffset(-500)">-0.5s</button>
+              <button class="ghost-btn" onclick="shiftSubtitleOffset(500)">+0.5s</button>
+              <button class="danger-btn" onclick="clearSubtitles()">Off</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="player-error" id="playerError" style="display:none;"></div>
+    </div>
+  </div>

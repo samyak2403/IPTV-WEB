@@ -1,0 +1,89 @@
+  <!-- Add Provider Modal -->
+  <div class="modal-backdrop" id="addProviderModal" style="display:none;" onclick="if(event.target===this) closeAddProviderModal()">
+    <div class="modal-card">
+      <div class="card-head">
+        <h2>Add Provider</h2>
+        <button class="icon-btn" onclick="closeAddProviderModal()"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="form-group">
+        <label for="provType">Provider Type</label>
+        <select id="provType" class="text-input">
+          <option value="VEGA">Vega Movies / Series Repo</option>
+          <option value="IPTV">IPTV Live TV Playlist (M3U / M3U8)</option>
+          <option value="VIDEO">Direct Video URL (MP4 / M3U8 / MKV)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="provName">Display Name</label>
+        <input type="text" id="provName" class="text-input" placeholder="e.g. Vega Movies or India IPTV" />
+      </div>
+      <div class="form-group">
+        <label for="provUrl">URL or @handle</label>
+        <input type="text" id="provUrl" class="text-input" placeholder="https://raw.githubusercontent.com/... or https://.../playlist.m3u" />
+      </div>
+      <div class="form-group">
+        <label for="provUa">Custom User-Agent (optional)</label>
+        <input type="text" id="provUa" class="text-input" placeholder="Leave blank for default Chrome UA" />
+      </div>
+      <div class="form-group upload-divider">
+        <label for="provM3uFile">Or upload local .m3u / .m3u8 file</label>
+        <input type="file" id="provM3uFile" class="text-input" accept=".m3u,.m3u8" />
+      </div>
+      <div class="modal-actions">
+        <button class="ghost-btn" onclick="closeAddProviderModal()">Cancel</button>
+        <button class="primary-btn" onclick="submitNewProvider()">Save Provider</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Search Modal (Shortcut: /) -->
+  <div class="modal-backdrop" id="globalSearchModal" style="display:none;" onclick="if(event.target===this) closeGlobalSearch()">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="card-head">
+        <h2>Global Search</h2>
+        <button class="icon-btn" onclick="closeGlobalSearch()"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="form-group">
+        <input type="search" id="globalSearchInput" class="text-input" placeholder="Search movies, series, Live TV channels, bookmarks..." oninput="runGlobalSearch()" onkeydown="if(event.key==='Enter') runGlobalSearch(true)" />
+      </div>
+      <div id="globalSearchResults" class="stack-list">
+        <div class="empty-state">Type to search across movies, series, Live TV channels, and saved items.</div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Hidden Channels Modal -->
+  <div class="modal-backdrop" id="hiddenChannelsModal" style="display:none;" onclick="if(event.target===this) closeHiddenChannelsModal()">
+    <div class="modal-card">
+      <div class="card-head">
+        <h2>Hidden Channels</h2>
+        <button class="icon-btn" onclick="closeHiddenChannelsModal()">Close</button>
+      </div>
+      <div id="hiddenChannelsList" class="stack-list"></div>
+    </div>
+  </div>
+
+  <!-- Assign Channel to Custom Group Modal -->
+  <div class="modal-backdrop" id="groupPickerModal" style="display:none;" onclick="if(event.target===this) closeGroupPickerModal()">
+    <div class="modal-card">
+      <div class="card-head">
+        <h2>Add Channel to Group</h2>
+        <button class="icon-btn" onclick="closeGroupPickerModal()">Close</button>
+      </div>
+      <p class="muted" id="groupPickerChannelName" style="margin-bottom:12px;"></p>
+      <div id="groupPickerList" class="stack-list"></div>
+      <div class="modal-actions">
+        <button class="ghost-btn" onclick="promptCreateCustomGroup()">+ New Group</button>
+        <button class="primary-btn" onclick="closeGroupPickerModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screenshot Lightbox Modal -->
+  <div class="modal-backdrop" id="lightboxModal" style="display:none;" onclick="closeLightbox()">
+    <div class="lightbox-wrap" onclick="event.stopPropagation()">
+      <button class="icon-btn close-floating" onclick="closeLightbox()"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <img id="lightboxImg" referrerpolicy="no-referrer" alt="Preview" />
+    </div>
+  </div>

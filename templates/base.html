@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="amoled">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPTVMine Pro — Web &amp; Smart TV</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    {% include "components/navbar.html" %}
+
+    <div class="main-layout">
+      {% include "components/sidebar.html" %}
+
+      <!-- Modular Page Views (instant 0ms switching + client cache) -->
+      <main class="content-area" id="contentArea">
+        {% include "pages/home.html" %}
+        {% include "pages/live.html" %}
+        {% include "pages/movies.html" %}
+        {% include "pages/history.html" %}
+        {% include "pages/settings.html" %}
+        {% include "pages/detail.html" %}
+      </main>
+    </div>
+  </div>
+
+  {% include "components/modals.html" %}
+  {% include "components/player.html" %}
+
+  <div id="toast" class="toast"></div>
+  <script>window.__INITIAL_TAB__ = {{ (initial_tab or "home") | tojson }};</script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
