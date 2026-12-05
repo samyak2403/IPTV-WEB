@@ -2941,6 +2941,7 @@ function pokePlayerHud() {
   if (!modal || modal.style.display === "none") return;
   modal.classList.remove("hud-hidden");
   clearTimeout(state.hudHideTimer);
+  state.hudHideTimer = null;
   const video = document.getElementById("videoPlayer");
   if (video && !video.paused) {
     state.hudHideTimer = setTimeout(() => {
@@ -2949,7 +2950,8 @@ function pokePlayerHud() {
       if (!subOpen && !epOpen && video && !video.paused) {
         modal.classList.add("hud-hidden");
       }
-    }, 3200);
+      state.hudHideTimer = null;
+    }, 5000);
   }
 }
 
@@ -3069,7 +3071,13 @@ function bindCinemaPlayerEvents() {
       }
     }
   };
-  v.addEventListener("timeupdate", updateProgress);
+  v.addEventListener("timeupdate", () => {
+    updateProgress();
+    const modal = document.getElementById("playerModal");
+    if (modal && modal.style.display !== "none" && !v.paused && !modal.classList.contains("hud-hidden") && !state.hudHideTimer) {
+      pokePlayerHud();
+    }
+  });
   v.addEventListener("progress", updateProgress);
   v.addEventListener("loadedmetadata", updateProgress);
   v.addEventListener("loadstart", () => setCinemaBuffering(true, "Loading stream..."));
