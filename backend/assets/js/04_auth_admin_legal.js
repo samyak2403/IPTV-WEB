@@ -941,8 +941,8 @@ function switchLegalTab(key) {
 }
 
 window.addEventListener("scroll", () => {
-  if (state.currentTab !== "terms") return;
-  const bar = document.getElementById("legalProgressBar");
+  if (state.currentTab !== "terms" && state.currentTab !== "policy") return;
+  const bar = document.getElementById(state.currentTab === "policy" ? "policyProgressBar" : "termsProgressBar");
   if (!bar) return;
   const docH = document.documentElement.scrollHeight - window.innerHeight;
   const pct = docH > 0 ? Math.min(100, Math.max(0, (window.scrollY / docH) * 100)) : 0;

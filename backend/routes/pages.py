@@ -69,10 +69,14 @@ def favicon():
 
 
 @bp.route("/terms")
-@bp.route("/privacy")
-@bp.route("/policy")
 def page_terms():
     return render_template("base.html", initial_tab="terms")
+
+
+@bp.route("/policy")
+@bp.route("/privacy")
+def page_policy():
+    return render_template("base.html", initial_tab="policy")
 
 
 @bp.route("/assets/bundle/<token>.js")

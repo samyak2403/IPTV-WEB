@@ -6,6 +6,7 @@ from backend.analytics import visitor_tracker
 from backend.auth import asset_guard, security
 from backend.core import database
 from backend.routes import register_blueprints
+from backend.routes.errors import register_error_handlers
 
 
 def _get_or_create_secret_key() -> str:
@@ -50,6 +51,7 @@ def create_app() -> Flask:
         return {"js_token": asset_guard.issue_js_token()}
 
     register_blueprints(app)
+    register_error_handlers(app)
     return app
 
 

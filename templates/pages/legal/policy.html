@@ -1,0 +1,70 @@
+        <!-- DEDICATED PRIVACY POLICY PAGE (/policy & /privacy — Emerald, Cyan & Rose Theme) -->
+        <section class="tab-panel legal-page legal-theme-policy" id="tab-policy">
+          <div class="legal-progress-track" aria-hidden="true">
+            <div class="legal-progress-bar" id="policyProgressBar"></div>
+          </div>
+
+          <div class="legal-hero">
+            <div class="legal-aurora" aria-hidden="true"></div>
+            <div class="legal-hero-content">
+              <div class="legal-hero-top">
+                <button class="legal-back-btn" onclick="navigate('home')">
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                  <span>Back to Home</span>
+                </button>
+                <div class="legal-hero-pills">
+                  <span class="legal-updated-pill">Privacy &amp; Security</span>
+                  <button class="legal-switch-btn" onclick="navigate('terms')">Terms of Service &rarr;</button>
+                </div>
+              </div>
+              <h1 class="legal-title">Privacy Policy</h1>
+              <p class="legal-subtitle">How IPTVMine Pro Web isolates your personal library per device and per account, protects your password and OTP emails, and handles standard server security logs.</p>
+            </div>
+          </div>
+
+          <div class="legal-grid">
+            <article class="legal-card legal-reveal" style="--delay:0.04s;">
+              <div class="legal-card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              </div>
+              <h2>1. Strict Per-Device &amp; Per-Account Isolation</h2>
+              <p>Your providers, installed extensions, watch history, bookmarks, favorite channels, custom groups, and theme settings are strictly isolated using your account ID or per-browser <code>HttpOnly</code> cookie + <code>X-Client-Id</code>. No other visitor can view your library.</p>
+            </article>
+
+            <article class="legal-card legal-reveal" style="--delay:0.10s;">
+              <div class="legal-card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+              </div>
+              <h2>2. Passwords &amp; MailsSetu OTP Security</h2>
+              <p>Passwords are salted and hashed with PBKDF2-HMAC-SHA256—never stored in plain text. 6-digit OTP codes are stored as SHA-256 hashes with a 10-minute expiration and delivered solely for email verification and two-factor administrator login.</p>
+            </article>
+
+            <article class="legal-card legal-reveal" style="--delay:0.16s;">
+              <div class="legal-card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              </div>
+              <h2>3. Server Access &amp; Audit Telemetry</h2>
+              <p>To protect against abuse and monitor uptime, the server records standard request logs including IP address, approximate GeoIP city/region/country, path, browser user agent, and timestamp. These logs are restricted exclusively to the OTP-verified administrator.</p>
+            </article>
+
+            <article class="legal-card legal-reveal" style="--delay:0.22s;">
+              <div class="legal-card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+              </div>
+              <h2>4. Full Control Over Your Data</h2>
+              <p>You can clear your watch history, remove bookmarks or providers, and export/import your configuration as JSON at any time. API responses send <code>Cache-Control: no-store, private</code> so intermediate proxies never cache your personal data.</p>
+            </article>
+          </div>
+
+          <div class="legal-section-heading">Data &amp; Security Details</div>
+          <div class="legal-accordion-list">
+            <details class="legal-accordion legal-reveal" style="--delay:0.26s;" open>
+              <summary>Does the stream proxy store my videos on the server?</summary>
+              <p>No. Proxied HLS, Range, and remote ZIP streams pass through memory in real time without saving media files to disk.</p>
+            </details>
+            <details class="legal-accordion legal-reveal" style="--delay:0.32s;">
+              <summary>How is the Admin Dashboard secured?</summary>
+              <p>Admin endpoints require signing in with the designated administrator email plus verifying a fresh 6-digit Admin OTP sent by email before any user list or log can be accessed.</p>
+            </details>
+          </div>
+        </section>

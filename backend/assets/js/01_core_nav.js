@@ -207,7 +207,8 @@ const TAB_ROUTES = {
   register: { path: "/register", title: "Register — IPTVMine Pro" },
   "verify-email": { path: "/verify-email", title: "Verify Email — IPTVMine Pro" },
   admin: { path: "/admin", title: "Admin Dashboard — IPTVMine Pro" },
-  terms: { path: "/terms", title: "Terms & Privacy — IPTVMine Pro" },
+  terms: { path: "/terms", title: "Terms of Service — IPTVMine Pro" },
+  policy: { path: "/policy", title: "Privacy Policy — IPTVMine Pro" },
 };
 
 function tabFromPath(pathname) {
@@ -221,7 +222,8 @@ function tabFromPath(pathname) {
   if (p === "/register") return "register";
   if (p === "/verify-email") return "verify-email";
   if (p === "/admin") return "admin";
-  if (p === "/terms" || p === "/privacy" || p === "/policy") return "terms";
+  if (p === "/terms") return "terms";
+  if (p === "/policy" || p === "/privacy") return "policy";
   return "home";
 }
 
