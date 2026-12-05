@@ -68,6 +68,18 @@
             <h2>Playback &amp; Appearance</h2>
             <div class="setting-row">
               <div>
+                <strong>Device Layout Mode</strong>
+                <p class="muted">Choose Auto (responsive), Android / Mobile, Desktop, or Smart TV (10ft) interface.</p>
+              </div>
+              <select id="deviceModeSelect" class="text-input" style="width:auto;min-width:170px;" onchange="setDeviceMode(this.value)">
+                <option value="auto">Auto (Responsive)</option>
+                <option value="android">Android / Mobile</option>
+                <option value="desktop">Desktop</option>
+                <option value="tv">Smart TV (10ft)</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div>
                 <strong>Prefer H.264 (8-bit) over 10-bit HEVC</strong>
                 <p class="muted">Recommended for Smart TVs and browsers without 10-bit HEVC hardware decoding.</p>
               </div>

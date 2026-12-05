@@ -110,7 +110,7 @@ function parseHtml(html) {
         }
       }
       const actualParent = stack[stack.length - 1];
-      const node = { type: "tag", tag, attribs, children: [], parent: actualParent };
+      const node = { type: "tag", tag, tagName: tag, name: tag, attribs, children: [], parent: actualParent };
       actualParent.children.push(node);
       if (!selfClose) {
         if (tag === "script" || tag === "style") {

@@ -217,7 +217,7 @@ function refreshCurrentDetail() {
 }
 
 function closeDownloadBox() {
-  const box = document.getElementById("detailDownloadBox");
+  const box = document.getElementById("downloadModal");
   if (box) box.style.display = "none";
 }
 function renderDetailGallery(shots) {
@@ -409,8 +409,8 @@ function filterDetailEpisodes() {
   }
   list.innerHTML = rows
     .map((ep) => `<div class="list-row episode-row">
-      <div class="episode-row-left">
-        <div class="episode-thumb-box" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>
+      <div class="episode-row-left" role="button" tabindex="0" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();state.episodeIndex=${ep.idx};resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)});}'>
+        <div class="episode-thumb-box">
           ${ep.thumbnail ? `<img class="episode-thumb-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(ep.thumbnail)}" data-fallback="${escapeHtml(ep.fallbackThumb || "")}" alt="" onerror="fallbackEpisodeThumb(this)" />` : ""}
           <span class="episode-thumb-badge">${escapeHtml(ep.epBadge)}</span>
           <span class="episode-thumb-play" aria-hidden="true">${ICON_PLAY}</span>
@@ -710,18 +710,75 @@ async function resolveDirectLink(link, title, mediaType) {
   }
 }
 
+function _buildDownloadHref(link, title, headers = {}) {
+  const raw = String(link || "").trim();
+  if (raw.startsWith("/api/zip/stream")) {
+    const u = new URL(raw, window.location.origin);
+    u.searchParams.delete("transcode");
+    u.searchParams.set("download", "1");
+    return `${u.pathname}${u.search}`;
+  }
+  if (raw.startsWith("/api/proxy")) {
+    try {
+      const u = new URL(raw, window.location.origin);
+      const target = u.searchParams.get("url");
+      if (target) {
+        let hdrs = headers || {};
+        const rawHdrs = u.searchParams.get("headers");
+        if (rawHdrs) {
+          try { hdrs = JSON.parse(rawHdrs); } catch {}
+        }
+        return downloadUrl(target, title, hdrs);
+      }
+    } catch {}
+  }
+  return downloadUrl(raw, title, headers || {});
+}
+
+function _renderDownloadMirrors(title, streams) {
+  const list = document.getElementById("detailDownloadList");
+  if (!list) return;
+  document.getElementById("detailDownloadTitle").textContent = `Download: ${cleanText(title)}`;
+  if (!streams || !streams.length) {
+    list.innerHTML = `<div class="empty-state">No downloadable mirrors found for this source.</div>`;
+    return;
+  }
+  list.innerHTML = streams
+    .map((s, idx) => {
+      const isHls = (s.link || "").toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
+      const fname = `${cleanText(title)}${s.quality ? " " + s.quality : ""}`.trim();
+      const dlHref = _buildDownloadHref(s.link, fname, s.headers || {});
+      return `<div class="list-row">
+        <div class="row-info">
+          <div class="row-title">${escapeHtml(s.server || `Mirror ${idx + 1}`)} ${s.quality ? `<span class="badge">${escapeHtml(s.quality)}</span>` : ""} ${isHls ? `<span class="badge">HLS</span>` : ""}</div>
+          <div class="row-sub" style="word-break:break-all;">${escapeHtml((s.link || "").slice(0, 90))}${(s.link || "").length > 90 ? "..." : ""}</div>
+        </div>
+        <div class="row-actions">
+          <button class="ghost-btn" onclick='navigator.clipboard?.writeText(${safeJsonAttr(s.link)}).then(() => showToast("Link copied!"))'>Copy URL</button>
+          <a class="primary-btn" style="text-decoration:none;" href="${escapeHtml(dlHref)}" download onclick='showToast("Starting download...")'>${ICON_DOWNLOAD}<span>Download</span></a>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function _openDownloadDialogLoading(title) {
+  const modal = document.getElementById("downloadModal");
+  const list = document.getElementById("detailDownloadList");
+  const titleEl = document.getElementById("detailDownloadTitle");
+  if (titleEl) titleEl.textContent = `Download: ${cleanText(title)}`;
+  if (list) list.innerHTML = `<div class="empty-state">Fetching download mirrors...</div>`;
+  if (modal) modal.style.display = "flex";
+}
+
 async function resolveForDownload(link, title, mediaType) {
-  const overlay = document.getElementById("resolvingOverlay");
-  const statusEl = document.getElementById("resolvingStatusText");
-  overlay.style.display = "flex";
-  statusEl.textContent = "Fetching download mirrors...";
+  _openDownloadDialogLoading(title);
+  const list = document.getElementById("detailDownloadList");
   try {
     let streams = [];
     if (String(link || "").startsWith("/api/zip/stream")) {
-      window.location.href = link + (link.includes("?") ? "&" : "?") + "download=1";
-      return;
-    }
-    if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
+      streams = [{ server: "ZIP Episode Direct", link, headers: {} }];
+    } else if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
       streams = [{ server: "Direct File", link, headers: {} }];
     } else {
       const res = await api("/api/movies/resolve-stream", {
@@ -735,52 +792,27 @@ async function resolveForDownload(link, title, mediaType) {
         }),
       });
       streams = res.streams || [];
+      if (!streams.length) {
+        if (list) list.innerHTML = `<div class="empty-state">${escapeHtml(res.error || "No downloadable mirrors found for this source.")}</div>`;
+        return;
+      }
     }
-    if (!streams.length) {
-      showToast("No downloadable mirrors found for this source.");
-      return;
-    }
-    const box = document.getElementById("detailDownloadBox");
-    const list = document.getElementById("detailDownloadList");
-    document.getElementById("detailDownloadTitle").textContent = `Download: ${cleanText(title)}`;
-    list.innerHTML = streams
-      .map((s, idx) => {
-        const isHls = (s.link || "").toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
-        const fname = `${cleanText(title)}${s.quality ? " " + s.quality : ""}`.trim();
-        const dlHref = downloadUrl(s.link, fname, s.headers || {});
-        return `<div class="list-row">
-          <div class="row-info">
-            <div class="row-title">${escapeHtml(s.server || `Mirror ${idx + 1}`)} ${s.quality ? `<span class="badge">${escapeHtml(s.quality)}</span>` : ""} ${isHls ? `<span class="badge">HLS</span>` : ""}</div>
-            <div class="row-sub" style="word-break:break-all;">${escapeHtml((s.link || "").slice(0, 90))}${(s.link || "").length > 90 ? "..." : ""}</div>
-          </div>
-          <div class="row-actions">
-            <button class="ghost-btn" onclick='navigator.clipboard?.writeText(${safeJsonAttr(s.link)}).then(() => showToast("Link copied!"))'>Copy URL</button>
-            <a class="primary-btn" style="text-decoration:none;" href="${escapeHtml(dlHref)}" download>${ICON_DOWNLOAD}<span>Download</span></a>
-          </div>
-        </div>`;
-      })
-      .join("");
-    box.style.display = "block";
-    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    _renderDownloadMirrors(title, streams);
   } catch (err) {
+    if (list) list.innerHTML = `<div class="empty-state">Download error: ${escapeHtml(err.message)}</div>`;
     showToast(`Download error: ${err.message}`);
-  } finally {
-    overlay.style.display = "none";
   }
 }
 
 function downloadCurrentStream() {
   if (!state.currentStreamUrl) return showToast("No active stream to download");
   const title = cleanText(state.playerMeta?.title || "video");
-  const activeStream = state.playerStreams?.find((s) => s.link === state.currentStreamUrl);
-  const href = downloadUrl(state.currentStreamUrl, title, activeStream?.headers || {});
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = "";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  showToast(`Starting download: ${title}`);
+  const streams = (state.playerStreams && state.playerStreams.length)
+    ? state.playerStreams
+    : [{ server: "Current Stream", link: state.currentStreamUrl, headers: {} }];
+  const modal = document.getElementById("downloadModal");
+  _renderDownloadMirrors(title, streams);
+  if (modal) modal.style.display = "flex";
 }
 
 async function syncDetailBookmarkButton(link) {

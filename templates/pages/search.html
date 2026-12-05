@@ -1,0 +1,21 @@
+        <!-- GLOBAL SEARCH PAGE -->
+        <section class="tab-panel" id="tab-search">
+          <div class="section-header">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button class="ghost-btn" onclick="closeGlobalSearch()">
+                <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                <span>Back</span>
+              </button>
+              <h1 style="margin:0;">Search</h1>
+            </div>
+          </div>
+          <div class="settings-card" style="margin-bottom:16px;">
+            <div class="inline-controls">
+              <input type="search" id="globalSearchInput" class="text-input" placeholder="Search movies, series, Live TV channels, bookmarks..." oninput="runGlobalSearch()" onkeydown="if(event.key==='Enter') runGlobalSearch(true)" />
+              <button class="primary-btn" onclick="runGlobalSearch(true)">Search</button>
+            </div>
+          </div>
+          <div id="globalSearchResults" class="stack-list">
+            <div class="empty-state">Type to search across movies, series, Live TV channels, and saved items.</div>
+          </div>
+        </section>

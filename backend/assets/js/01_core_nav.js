@@ -139,6 +139,8 @@ const state = {
 };
 
 const THEMES = ["amoled", "dark", "light"];
+const DEVICE_MODES = ["auto", "android", "desktop", "tv"];
+const DEVICE_MODE_LABELS = { auto: "Auto", android: "Android", desktop: "Desktop", tv: "TV" };
 
 function showToast(msg) {
   const el = document.getElementById("toast");
@@ -203,6 +205,7 @@ const TAB_ROUTES = {
   history: { path: "/history", title: "Watch History & Bookmarks — IPTVMine Pro" },
   settings: { path: "/settings", title: "Settings — IPTVMine Pro" },
   detail: { path: "/detail", title: "Details — IPTVMine Pro" },
+  search: { path: "/search", title: "Search — IPTVMine Pro" },
   login: { path: "/login", title: "Sign In — IPTVMine Pro" },
   register: { path: "/register", title: "Register — IPTVMine Pro" },
   "verify-email": { path: "/verify-email", title: "Verify Email — IPTVMine Pro" },
@@ -218,6 +221,7 @@ function tabFromPath(pathname) {
   if (p === "/history" || p === "/bookmarks") return "history";
   if (p === "/settings") return "settings";
   if (p === "/detail") return "detail";
+  if (p === "/search") return "search";
   if (p === "/login") return "login";
   if (p === "/register") return "register";
   if (p === "/verify-email") return "verify-email";
@@ -239,13 +243,13 @@ function navigate(tab, pushUrl = true) {
     } catch {}
     safeTab = "home";
   }
-  if (state.currentTab && state.currentTab !== "detail") {
+  if (state.currentTab && state.currentTab !== "detail" && state.currentTab !== "search") {
     uiCache.scrollByTab[state.currentTab] = window.scrollY || 0;
-    if (safeTab === "detail") state.previousTab = state.currentTab;
+    if (safeTab === "detail" || safeTab === "search") state.previousTab = state.currentTab;
   }
   state.currentTab = safeTab;
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${safeTab}`));
-  const activeNavTab = safeTab === "detail" ? (state.previousTab || "movies") : safeTab;
+  const activeNavTab = (safeTab === "detail" || safeTab === "search") ? (state.previousTab || "home") : safeTab;
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === activeNavTab));
 
   const routeInfo = TAB_ROUTES[safeTab];
@@ -259,6 +263,7 @@ function navigate(tab, pushUrl = true) {
   else if (safeTab === "movies") loadMoviesTab();
   else if (safeTab === "history") loadHistoryAndBookmarks();
   else if (safeTab === "settings") loadSettingsTab();
+  else if (safeTab === "search") setTimeout(() => document.getElementById("globalSearchInput")?.focus(), 50);
   else if (safeTab === "admin") initAdminPage();
   const savedY = uiCache.scrollByTab[safeTab] || 0;
   requestAnimationFrame(() => window.scrollTo(0, savedY));
@@ -282,11 +287,41 @@ async function cycleTheme() {
   await api("/api/settings", { method: "POST", body: JSON.stringify({ theme: next }) }).catch(() => {});
 }
 
+function normalizeDeviceMode(mode) {
+  const m = String(mode || "auto").toLowerCase();
+  return DEVICE_MODES.includes(m) ? m : "auto";
+}
+
+function applyDeviceMode(mode) {
+  const m = normalizeDeviceMode(mode);
+  document.body.classList.remove("tv-mode", "device-android", "device-desktop");
+  if (m === "tv") document.body.classList.add("tv-mode");
+  else if (m === "android") document.body.classList.add("device-android");
+  else if (m === "desktop") document.body.classList.add("device-desktop");
+  const btn = document.getElementById("tvModeBtn");
+  if (btn) btn.textContent = DEVICE_MODE_LABELS[m] || "Auto";
+  const sel = document.getElementById("deviceModeSelect");
+  if (sel) sel.value = m;
+  state.settings.tv_mode = m;
+  try { localStorage.setItem("iptvmine_device_mode", m); } catch {}
+  return m;
+}
+
+async function setDeviceMode(mode, silent = false) {
+  const m = applyDeviceMode(mode);
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ tv_mode: m }) }).catch(() => {});
+  if (!silent) showToast(`Layout: ${DEVICE_MODE_LABELS[m]} mode`);
+}
+
+async function cycleDeviceMode() {
+  const cur = normalizeDeviceMode(state.settings?.tv_mode);
+  const next = DEVICE_MODES[(DEVICE_MODES.indexOf(cur) + 1) % DEVICE_MODES.length];
+  await setDeviceMode(next);
+}
+
 async function toggleTvMode() {
-  const enabled = !document.body.classList.contains("tv-mode");
-  document.body.classList.toggle("tv-mode", enabled);
-  document.getElementById("tvModeBtn").textContent = enabled ? "TV: ON" : "TV Mode";
-  await api("/api/settings", { method: "POST", body: JSON.stringify({ tv_mode: enabled ? "tv" : "mobile" }) }).catch(() => {});
+  const cur = normalizeDeviceMode(state.settings?.tv_mode);
+  await setDeviceMode(cur === "tv" ? "auto" : "tv");
 }
 
 // ── Home Tab ────────────────────────────────────────────────────────────────
@@ -482,7 +517,7 @@ function resolvePosterCardBadge(m, ctx = {}) {
 
   if (sourceView === "bookmarks") return "Saved";
   if (sourceView === "home") return "Recently added";
-  if (sourceView === "movies") {
+  if (sourceView === "movies" || sourceView === "search") {
     const cleanCat = catTitle.replace(/^[^a-zA-Z0-9]+/, "").trim();
     if (cleanCat && cleanCat.length <= 16) return cleanCat;
     return "Recently added";
@@ -513,7 +548,6 @@ function renderPosterCard(m, providerUrl, scraperValue, ctx = {}) {
     </div>
     <div class="poster-title" title="${escapeHtml(rawTitle)}">${escapeHtml(displayTitle)}</div>
   </div>`;
-}
 }
 
 function renderChannelCard(c, favIdx = -1) {

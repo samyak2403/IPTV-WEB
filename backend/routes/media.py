@@ -20,6 +20,29 @@ CHROME_UA = (
 )
 
 
+def _sanitize_filename(raw_name: str, fallback: str = "video") -> str:
+    cleaned = re.sub(r'[\x00-\x1f\x7f\\/:*?"<>|]+', "_", str(raw_name or "")).strip(" ._")
+    return cleaned or fallback
+
+
+def _content_disposition_attachment(filename: str, fallback_stem: str = "video") -> str:
+    safe_utf8 = _sanitize_filename(filename, fallback_stem)
+    dot = safe_utf8.rfind(".")
+    stem, ext = (safe_utf8[:dot], safe_utf8[dot:]) if dot > 0 else (safe_utf8, "")
+    ascii_stem = (
+        stem.replace("\u2022", "-")
+        .replace("\u2013", "-")
+        .replace("\u2014", "-")
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    ascii_stem = re.sub(r"\s{2,}", " ", ascii_stem).strip(" ._-") or fallback_stem
+    ascii_ext = ext.encode("ascii", "ignore").decode("ascii")
+    ascii_name = f"{ascii_stem}{ascii_ext}"
+    encoded_utf8 = urllib.parse.quote(safe_utf8, safe="")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_utf8}"
+
+
 @bp.route("/api/proxy", methods=["GET", "HEAD"])
 def api_proxy():
     target_url = (request.args.get("url") or "").strip()
@@ -141,7 +164,7 @@ def api_download():
         return jsonify({"error": "Invalid download URL"}), 400
 
     raw_name = (request.args.get("filename") or "video").strip()
-    safe_base = re.sub(r'[\\/:*?"<>|]+', "_", raw_name).strip(" ._") or "video"
+    safe_base = _sanitize_filename(raw_name, "video")
 
     req_headers = {"User-Agent": CHROME_UA, "Accept": "*/*"}
     raw_hdrs = request.args.get("headers")
@@ -160,11 +183,17 @@ def api_download():
     except Exception as exc:
         return jsonify({"error": f"Download failed: {exc}"}), 502
 
+    if not upstream.ok:
+        status = upstream.status_code
+        upstream.close()
+        return jsonify({"error": f"Upstream returned HTTP {status}"}), 502
+
     ct = (upstream.headers.get("Content-Type") or "application/octet-stream").lower()
     final_low = (upstream.url or target_url).lower().split("?")[0]
+    up_cd = (upstream.headers.get("Content-Disposition") or "").lower()
     ext = ""
-    for candidate in (".mp4", ".mkv", ".webm", ".m4v", ".ts", ".avi", ".m3u8"):
-        if final_low.endswith(candidate):
+    for candidate in (".mp4", ".mkv", ".webm", ".m4v", ".ts", ".avi", ".m3u8", ".zip"):
+        if final_low.endswith(candidate) or candidate in up_cd:
             ext = candidate
             break
     if not ext:
@@ -174,13 +203,15 @@ def api_download():
             ext = ".webm"
         elif "mpegurl" in ct:
             ext = ".m3u8"
+        elif "zip" in ct:
+            ext = ".zip"
         else:
             ext = ".mp4"
     filename = safe_base if safe_base.lower().endswith(ext) else f"{safe_base}{ext}"
 
     resp_headers = {
         "Content-Type": upstream.headers.get("Content-Type", "application/octet-stream"),
-        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Content-Disposition": _content_disposition_attachment(filename, "video"),
         "Access-Control-Allow-Origin": "*",
     }
     if upstream.headers.get("Content-Length"):
@@ -258,7 +289,7 @@ def api_zip_stream():
 
     file_size = int(target["size"])
     mime = remote_zip.guess_video_mime(target["filename"])
-    safe_fname = re.sub(r'[\\/:*?"<>|]+', "_", target["filename"]).strip(" ._") or "episode.mkv"
+    safe_fname = _sanitize_filename(target["filename"], "episode.mkv")
 
     base_headers = {
         "Content-Type": mime,
@@ -266,7 +297,7 @@ def api_zip_stream():
         "Access-Control-Allow-Origin": "*",
     }
     if as_download:
-        base_headers["Content-Disposition"] = f'attachment; filename="{safe_fname}"'
+        base_headers["Content-Disposition"] = _content_disposition_attachment(safe_fname, "episode")
 
     if request.method == "HEAD":
         base_headers["Content-Length"] = str(file_size)

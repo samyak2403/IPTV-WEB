@@ -19,14 +19,13 @@ async function copyCurrentStreamUrl() {
 }
 
 function openGlobalSearch() {
-  document.getElementById("globalSearchModal").style.display = "flex";
+  if (state.currentTab !== "search") navigate("search", true);
   const inp = document.getElementById("globalSearchInput");
-  inp.value = "";
-  setTimeout(() => inp.focus(), 50);
+  if (inp) setTimeout(() => inp.focus(), 50);
 }
 
 function closeGlobalSearch() {
-  document.getElementById("globalSearchModal").style.display = "none";
+  if (state.currentTab === "search") navigate(state.previousTab || "home", true);
 }
 
 let globalSearchTimer = null;
@@ -47,44 +46,64 @@ function runGlobalSearch(immediate = false) {
       const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
       if (seq !== globalSearchSeq) return;
       const blocks = [];
-      (data.movies || []).slice(0, 20).forEach((m) => {
-        const title = cleanText(m.title);
-        const itemObj = { title, image: m.image || "", link: m.link, providerUrl: m.provider_url, scraperValue: m.scraper_value };
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openMovieDetail(${safeJsonAttr(itemObj)})'>
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
-            ${m.image ? `<img referrerpolicy="no-referrer" src="${escapeHtml(m.image)}" alt="" style="width:42px;height:62px;object-fit:cover;border-radius:6px;flex-shrink:0;background:var(--surface-2);" onerror="this.remove()" />` : ""}
-            <div class="row-info">
-              <div class="row-title">${escapeHtml(title)}</div>
-              <div class="row-sub"><span class="badge" style="margin-left:0;">${escapeHtml(m.scraper_name || m.scraper_value || "VOD")}</span></div>
-            </div>
-          </div>
-          <button class="primary-btn">Open</button>
-        </div>`);
-      });
-      (data.channels || []).slice(0, 12).forEach((c) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openPlayer(${safeJsonAttr(c.name)}, ${safeJsonAttr(c.group)}, ${safeJsonAttr([{link: c.url, server: c.source || "Live TV", headers: c.headers || {}}])}, "live")'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(c.name))} <span class="badge">LIVE</span></div><div class="row-sub">${escapeHtml(cleanText(c.group))}</div></div>
-          <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
-        </div>`);
-      });
-      (data.videos || []).forEach((v) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openPlayer(${safeJsonAttr(v.name)}, "My Video", ${safeJsonAttr([{link: v.url, server: "Direct", headers: {}}])}, "video")'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(v.name))} <span class="badge">VIDEO</span></div></div>
-          <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
-        </div>`);
-      });
-      (data.bookmarks || []).forEach((b) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openMovieDetail(${safeJsonAttr({title: b.title, image: b.poster, link: b.meta_link, providerUrl: b.provider_url, scraperValue: b.scraper_value})})'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(b.title))} <span class="badge">BOOKMARK</span></div></div>
-          <button class="ghost-btn">Open</button>
-        </div>`);
-      });
-      (data.history || []).slice(0, 6).forEach((h) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openPlayer(${safeJsonAttr(cleanText(h.title))}, ${safeJsonAttr(cleanText(h.subtitle || ""))}, ${safeJsonAttr([{link: h.stream_url, server: "Resume", headers: {}}])}, ${safeJsonAttr(h.media_type || "movie")}, ${safeJsonAttr({startSec: Number(h.position_sec || 0), poster: h.poster || "", provider_url: h.provider_url || "", scraper_value: h.scraper_value || "", meta_link: h.meta_link || ""})})'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(h.title))} <span class="badge">HISTORY</span></div></div>
-          <button class="ghost-btn">${ICON_PLAY}<span>Resume</span></button>
-        </div>`);
-      });
+      const movies = (data.movies || []).slice(0, 24);
+      if (movies.length) {
+        blocks.push(`<h2 class="sub-heading">Movies &amp; Series (${movies.length})</h2>
+          <div class="poster-grid poster-grid-portal">${movies
+            .map((m, idx) =>
+              renderPosterCard(
+                { title: m.title, image: m.image, link: m.link },
+                m.provider_url,
+                m.scraper_value,
+                { categoryTitle: m.scraper_name || m.scraper_value || "", sourceView: "search", index: idx }
+              )
+            )
+            .join("")}</div>`);
+      }
+      const channels = (data.channels || []).slice(0, 12);
+      if (channels.length) {
+        blocks.push(`<h2 class="sub-heading">Live TV Channels (${channels.length})</h2>
+          <div class="stack-list">${channels
+            .map((c) => `<div class="list-row" tabindex="0" onclick='openPlayer(${safeJsonAttr(c.name)}, ${safeJsonAttr(c.group)}, ${safeJsonAttr([{link: c.url, server: c.source || "Live TV", headers: c.headers || {}}])}, "live")'>
+              <div class="row-info"><div class="row-title">${escapeHtml(cleanText(c.name))} <span class="badge">LIVE</span></div><div class="row-sub">${escapeHtml(cleanText(c.group))}</div></div>
+              <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
+            </div>`)
+            .join("")}</div>`);
+      }
+      const videos = data.videos || [];
+      if (videos.length) {
+        blocks.push(`<h2 class="sub-heading">My Videos (${videos.length})</h2>
+          <div class="stack-list">${videos
+            .map((v) => `<div class="list-row" tabindex="0" onclick='openPlayer(${safeJsonAttr(v.name)}, "My Video", ${safeJsonAttr([{link: v.url, server: "Direct", headers: {}}])}, "video")'>
+              <div class="row-info"><div class="row-title">${escapeHtml(cleanText(v.name))} <span class="badge">VIDEO</span></div></div>
+              <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
+            </div>`)
+            .join("")}</div>`);
+      }
+      const bookmarks = data.bookmarks || [];
+      if (bookmarks.length) {
+        blocks.push(`<h2 class="sub-heading">Saved Bookmarks (${bookmarks.length})</h2>
+          <div class="poster-grid poster-grid-portal">${bookmarks
+            .map((b, idx) =>
+              renderPosterCard(
+                { title: b.title, image: b.poster, link: b.meta_link },
+                b.provider_url,
+                b.scraper_value,
+                { categoryTitle: "", sourceView: "bookmarks", index: idx }
+              )
+            )
+            .join("")}</div>`);
+      }
+      const historyItems = (data.history || []).slice(0, 6);
+      if (historyItems.length) {
+        blocks.push(`<h2 class="sub-heading">Watch History (${historyItems.length})</h2>
+          <div class="stack-list">${historyItems
+            .map((h) => `<div class="list-row" tabindex="0" onclick='openPlayer(${safeJsonAttr(cleanText(h.title))}, ${safeJsonAttr(cleanText(h.subtitle || ""))}, ${safeJsonAttr([{link: h.stream_url, server: "Resume", headers: {}}])}, ${safeJsonAttr(h.media_type || "movie")}, ${safeJsonAttr({startSec: Number(h.position_sec || 0), poster: h.poster || "", provider_url: h.provider_url || "", scraper_value: h.scraper_value || "", meta_link: h.meta_link || ""})})'>
+              <div class="row-info"><div class="row-title">${escapeHtml(cleanText(h.title))} <span class="badge">HISTORY</span></div></div>
+              <button class="ghost-btn">${ICON_PLAY}<span>Resume</span></button>
+            </div>`)
+            .join("")}</div>`);
+      }
       out.innerHTML = blocks.length ? blocks.join("") : `<div class="empty-state">No matches found for "${escapeHtml(q)}".</div>`;
     } catch (err) {
       if (seq !== globalSearchSeq) return;
@@ -98,7 +117,7 @@ document.addEventListener("keydown", (e) => {
   const tag = document.activeElement?.tagName;
   if (tag && ["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
   const playerOpen = document.getElementById("playerModal").style.display !== "none";
-  if (e.key === "Escape" && document.getElementById("globalSearchModal").style.display !== "none") {
+  if (e.key === "Escape" && state.currentTab === "search") {
     closeGlobalSearch();
     return;
   }

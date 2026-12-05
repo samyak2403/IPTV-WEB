@@ -398,12 +398,15 @@ body.tv-mode :focus-visible {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 90;
   background: rgba(0, 0, 0, 0.76);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+}
+#downloadModal {
+  z-index: 140;
 }
 .modal-card {
   width: 100%;
@@ -1648,6 +1651,7 @@ h1, h2, h3, .brand-name, .detail-page-title {
   gap: 16px;
   min-width: 0;
   flex: 1;
+  cursor: pointer;
 }
 .episode-thumb-box {
   position: relative;
@@ -1713,6 +1717,10 @@ h1, h2, h3, .brand-name, .detail-page-title {
   gap: 4px;
   min-width: 0;
 }
+.episode-info .row-sub {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
 .episode-meta-line {
   font-size: 0.8rem;
   opacity: 0.85;
@@ -1724,9 +1732,41 @@ h1, h2, h3, .brand-name, .detail-page-title {
   flex-shrink: 0;
 }
 @media (max-width: 680px) {
-  .episode-row { flex-direction: column; align-items: stretch; gap: 12px; }
-  .episode-thumb-box { width: 112px; }
-  .episode-actions { justify-content: flex-end; }
+  #detailEpisodes { gap: 10px; }
+  .episode-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .episode-row-left {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .episode-thumb-box { width: 112px; border-radius: 8px; }
+  .episode-info .row-title {
+    font-size: 0.92rem;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .episode-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+  }
+  .episode-actions > button {
+    min-height: 40px;
+    justify-content: center;
+    touch-action: manipulation;
+  }
+  #detailEpisodeFilter {
+    min-height: 40px;
+    font-size: 16px;
+  }
 }
 
 /* ── v2.3.0 Cinema Full-Bleed OTT Player HUD ──────────────────────────────── */
@@ -2121,9 +2161,7 @@ html, body {
   }
   .brand-mark { width: 28px; height: 28px; border-radius: 8px; }
   .brand-name { font-size: 0.92rem !important; }
-  /* Hide desktop-only TV remote toggle on phones so navbar fits 360px with zero overflow */
-  #tvModeBtn { display: none !important; }
-  .nav-util-btn, .nav-auth-btn { padding: 6px 9px !important; font-size: 0.78rem !important; }
+  .nav-util-btn, .nav-auth-btn { padding: 6px 8px !important; font-size: 0.74rem !important; }
   .nav-add-btn { padding: 6px 9px !important; }
   .nav-search-pill { width: 34px !important; height: 34px !important; }
   .user-pill { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; font-size: 0.76rem; }
@@ -2170,6 +2208,182 @@ html, body {
   .cinema-controls-left, .cinema-controls-right { gap: 4px !important; }
   .cinema-select { max-width: 140px; font-size: 0.74rem !important; padding: 4px 6px !important; }
   .cinema-icon-btn, .cinema-text-btn { padding: 5px 7px !important; font-size: 0.76rem !important; }
+  .cinema-drawer {
+    left: 8px;
+    right: 8px;
+    bottom: 78px;
+    width: auto;
+    max-width: none;
+    max-height: 55vh;
+    padding: 12px;
+  }
+  .cinema-drawer .list-row {
+    min-height: 44px;
+  }
+
+  /* All-Page Android Ergonomics (Touch Targets, Inputs, Grids, Modals, Settings, Auth, Admin, Legal) */
+  .primary-btn, .ghost-btn, .danger-btn, .chip, .mini-tab, .nav-item {
+    touch-action: manipulation;
+  }
+  .text-input, .search-input, select.text-input {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  .chip-row {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .chip {
+    min-height: 36px;
+    padding: 7px 13px;
+    flex-shrink: 0;
+  }
+  .section-header {
+    gap: 10px;
+  }
+  .section-header h1 { font-size: 1.32rem; }
+  .inline-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .inline-controls .search-input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .home-vod-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .history-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .history-card {
+    padding: 10px;
+    gap: 10px;
+  }
+  .detail-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .detail-actions > button {
+    min-height: 42px;
+    justify-content: center;
+  }
+  .detail-genres {
+    justify-content: center;
+  }
+  .gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .download-drawer {
+    padding: 12px;
+  }
+  .download-drawer .list-row,
+  #detailDownloadList .list-row,
+  #detailServers .list-row,
+  #providersList .list-row,
+  #extensionsList .list-row,
+  #dnsModesList .list-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .download-drawer .row-actions,
+  #detailDownloadList .row-actions,
+  #detailServers .row-actions,
+  #providersList .row-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  #detailDownloadList .row-actions > button,
+  #detailDownloadList .row-actions > a {
+    min-height: 40px;
+    justify-content: center;
+  }
+  .settings-card {
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .settings-card .card-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .setting-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  #deviceModeSelect {
+    width: 100% !important;
+  }
+  .custom-doh-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .auth-card {
+    margin: 14px auto;
+    padding: 20px 16px;
+    border-radius: 14px;
+  }
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  #lightboxModal {
+    align-items: center;
+    padding: 12px;
+  }
+  .modal-card {
+    max-width: 100% !important;
+    max-height: 88dvh;
+    border-radius: 18px 18px 0 0;
+    padding: 18px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .modal-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .modal-actions > button {
+    min-height: 42px;
+    justify-content: center;
+  }
+  .tabs-mini {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .tabs-mini::-webkit-scrollbar { display: none; }
+  .mini-tab {
+    min-height: 38px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .admin-table-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+  .admin-table th, .admin-table td {
+    padding: 8px 10px;
+    font-size: 0.8rem;
+  }
+  .legal-card {
+    padding: 16px;
+  }
+  .legal-accordion {
+    padding: 14px;
+  }
 }
 
 /* ── v2.4.1 Locked Fixed Top Navbar & Sidebar (Never Scrolls With Page) ───── */
@@ -2806,4 +3020,229 @@ body.tv-mode .poster-card:focus-visible .poster-media {
   outline-offset: 2px;
   box-shadow: 0 0 0 8px var(--accent), 0 18px 36px rgba(0, 0, 0, 0.6);
   transform: scale(1.04);
+}
+
+/* Explicit Device Layout Switcher Modes (Android / Mobile vs Desktop) */
+body.device-android .main-layout {
+  padding-top: 64px !important;
+  flex-direction: column !important;
+}
+body.device-android .nav-rail {
+  position: fixed !important;
+  top: auto !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+  z-index: 60 !important;
+  flex-direction: row !important;
+  justify-content: space-around !important;
+  align-items: center !important;
+  gap: 2px !important;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  border-right: none !important;
+  border-top: 1px solid var(--border) !important;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(14px);
+}
+body.device-android .nav-item {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  padding: 6px 4px !important;
+  font-size: 0.72rem !important;
+  justify-content: center !important;
+  text-align: center !important;
+}
+body.device-android .nav-item.active::before,
+body.device-android .nav-rail-footer {
+  display: none !important;
+}
+body.device-android .content-area {
+  margin-left: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 14px 12px 92px !important;
+}
+body.device-android .poster-grid,
+body.device-android .poster-grid-portal {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 14px 12px !important;
+}
+body.device-android .channel-grid {
+  grid-template-columns: 1fr !important;
+}
+body.device-android .detail-hero-inner {
+  flex-direction: column !important;
+}
+body.device-android #detailEpisodes { gap: 10px; }
+body.device-android .episode-row {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px !important;
+  padding: 10px 12px !important;
+}
+body.device-android .episode-row-left {
+  align-items: flex-start !important;
+  gap: 12px !important;
+}
+body.device-android .episode-thumb-box { width: 112px !important; border-radius: 8px !important; }
+body.device-android .episode-info .row-title {
+  font-size: 0.92rem;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+body.device-android .episode-actions {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+  width: 100% !important;
+}
+body.device-android .episode-actions > button {
+  min-height: 40px;
+  justify-content: center;
+  touch-action: manipulation;
+}
+body.device-android #detailEpisodeFilter {
+  width: 100% !important;
+  min-height: 40px;
+  font-size: 16px;
+}
+body.device-android .cinema-drawer {
+  left: 8px !important;
+  right: 8px !important;
+  bottom: 78px !important;
+  width: auto !important;
+  max-width: none !important;
+  max-height: 55vh !important;
+  padding: 12px !important;
+}
+body.device-android .primary-btn,
+body.device-android .ghost-btn,
+body.device-android .danger-btn,
+body.device-android .chip,
+body.device-android .mini-tab,
+body.device-android .nav-item {
+  touch-action: manipulation;
+}
+body.device-android .text-input,
+body.device-android .search-input,
+body.device-android select.text-input {
+  font-size: 16px;
+  min-height: 40px;
+}
+body.device-android .chip-row {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+body.device-android .chip-row::-webkit-scrollbar { display: none; }
+body.device-android .chip { min-height: 36px; flex-shrink: 0; }
+body.device-android .section-header { gap: 10px; }
+body.device-android .inline-controls { width: 100%; flex-wrap: wrap; gap: 8px; }
+body.device-android .inline-controls .search-input { flex: 1 1 100%; width: 100%; }
+body.device-android .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+body.device-android .history-grid { grid-template-columns: 1fr !important; gap: 10px !important; }
+body.device-android .detail-hero-inner { align-items: center; text-align: center; }
+body.device-android .detail-poster-lg { width: 140px; }
+body.device-android .detail-badges,
+body.device-android .detail-genres { justify-content: center; }
+body.device-android .detail-actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  width: 100% !important;
+}
+body.device-android .detail-actions > button { min-height: 42px; justify-content: center; }
+body.device-android .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+body.device-android .download-drawer { padding: 12px; }
+body.device-android .download-drawer .list-row,
+body.device-android #detailDownloadList .list-row,
+body.device-android #detailServers .list-row,
+body.device-android #providersList .list-row,
+body.device-android #extensionsList .list-row,
+body.device-android #dnsModesList .list-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+body.device-android #detailDownloadList .row-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+body.device-android #detailDownloadList .row-actions > button,
+body.device-android #detailDownloadList .row-actions > a {
+  min-height: 40px;
+  justify-content: center;
+}
+body.device-android .settings-card { padding: 14px; margin-bottom: 14px; }
+body.device-android .settings-card .card-head { flex-direction: column; align-items: stretch; gap: 10px; }
+body.device-android .setting-row { flex-wrap: wrap; gap: 10px; }
+body.device-android #deviceModeSelect { width: 100% !important; }
+body.device-android .custom-doh-row { flex-direction: column; align-items: stretch; }
+body.device-android .auth-card { margin: 14px auto; padding: 20px 16px; border-radius: 14px; }
+body.device-android .legal-grid { grid-template-columns: 1fr !important; }
+body.device-android .legal-card { padding: 16px; }
+body.device-android .admin-table-wrap { -webkit-overflow-scrolling: touch; }
+
+body.device-desktop .main-layout {
+  padding-top: 64px !important;
+  flex-direction: row !important;
+}
+body.device-desktop .nav-rail {
+  position: fixed !important;
+  top: 64px !important;
+  left: 0 !important;
+  right: auto !important;
+  bottom: 0 !important;
+  width: 216px !important;
+  height: calc(100vh - 64px) !important;
+  overflow-y: auto !important;
+  z-index: 50 !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+  padding: 16px 12px !important;
+  border-top: none !important;
+  border-right: 1px solid var(--border) !important;
+}
+body.device-desktop .nav-item {
+  flex: 0 0 auto !important;
+  flex-direction: row !important;
+  gap: 12px !important;
+  padding: 11px 14px !important;
+  font-size: 0.93rem !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+}
+body.device-desktop .nav-item.active::before,
+body.device-desktop .nav-rail-footer {
+  display: block !important;
+}
+body.device-desktop .content-area {
+  margin-left: 216px !important;
+  width: calc(100% - 216px) !important;
+  padding: 20px 24px 80px !important;
+}
+body.device-desktop .poster-grid,
+body.device-desktop .poster-grid-portal {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+  gap: 18px 16px !important;
+}
+@media (max-width: 768px) {
+  body.device-android .main-layout,
+  body.device-desktop .main-layout {
+    padding-top: 58px !important;
+  }
+  body.device-desktop .nav-rail {
+    top: 58px !important;
+    height: calc(100vh - 58px) !important;
+  }
 }
