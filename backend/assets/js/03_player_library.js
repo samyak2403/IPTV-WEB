@@ -279,8 +279,13 @@ async function loadHistoryAndBookmarks() {
 
     bEl.innerHTML = bookmarks.length
       ? bookmarks
-          .map((b) =>
-            renderPosterCard({ title: b.title, image: b.poster, link: b.meta_link }, b.provider_url, b.scraper_value)
+          .map((b, idx) =>
+            renderPosterCard(
+              { title: b.title, image: b.poster, link: b.meta_link },
+              b.provider_url,
+              b.scraper_value,
+              { categoryTitle: "", sourceView: "bookmarks", index: idx }
+            )
           )
           .join("")
       : `<div class="empty-state">No saved bookmarks yet. Open any movie or series and click Bookmark to save it here.</div>`;
@@ -301,6 +306,7 @@ async function loadSettingsTab() {
   await Promise.all([loadProviders(), loadExtensions(), loadDnsSettings()]);
   const { settings } = await api("/api/settings");
   state.settings = settings;
+  applyDeviceMode(settings.tv_mode || "auto");
   document.getElementById("preferH264Toggle").checked = settings.prefer_h264 !== "false";
 }
 
@@ -503,7 +509,10 @@ async function testActiveDns() {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" || e.key === "Backspace") {
     if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-    if (document.getElementById("playerModal").style.display !== "none") {
+    if (document.getElementById("downloadModal")?.style.display !== "none") {
+      e.preventDefault();
+      closeDownloadBox();
+    } else if (document.getElementById("playerModal").style.display !== "none") {
       e.preventDefault();
       closePlayer();
     } else if (state.currentTab === "detail") {
@@ -530,13 +539,14 @@ document.addEventListener("keydown", (e) => {
 
 (async function init() {
   try {
+    try {
+      const cachedMode = localStorage.getItem("iptvmine_device_mode");
+      if (cachedMode) applyDeviceMode(cachedMode);
+    } catch {}
     const { settings } = await api("/api/settings");
     state.settings = settings;
     applyTheme(settings.theme || "amoled");
-    if (settings.tv_mode === "tv") {
-      document.body.classList.add("tv-mode");
-      document.getElementById("tvModeBtn").textContent = "TV: ON";
-    }
+    applyDeviceMode(settings.tv_mode || "auto");
   } catch {}
   await refreshAuthState();
   const startTab = window.__INITIAL_TAB__ || tabFromPath(window.location.pathname);

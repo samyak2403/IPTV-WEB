@@ -150,10 +150,51 @@ def api_movies_resolve_stream():
     return jsonify(result)
 
 
-@bp.route("/api/search")
-def api_global_search():
+def _search_vod_extensions(raw_q: str, owner: str, max_scrapers: int = 3) -> list[dict]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
+    matched_movies = []
+    vega_providers = database.list_providers(provider_type="VEGA", active_only=True, owner_key=owner)
+    installed = set(database.get_installed_extensions(owner_key=owner))
+    if not (vega_providers and installed and len(raw_q) >= 2):
+        return matched_movies
+
+    selected_url = database.get_setting("selected_vega_provider", "", owner_key=owner)
+    provider = next((p for p in vega_providers if p["url"] == selected_url), vega_providers[0])
+    try:
+        manifest = vega_runner.fetch_manifest(provider["url"])
+        scrapers = [m for m in manifest if m["value"] in installed][:max_scrapers]
+    except Exception:
+        scrapers = [{"value": v, "display_name": v} for v in list(installed)[:max_scrapers]]
+
+    def _search_one(scr):
+        items = vega_runner.search_posts(provider["url"], scr["value"], raw_q, page=1, owner_key=owner)
+        out = []
+        for it in (items or [])[:15]:
+            if isinstance(it, dict) and it.get("link"):
+                out.append({
+                    "title": it.get("title") or "Untitled",
+                    "image": it.get("image") or "",
+                    "link": it.get("link"),
+                    "provider_url": provider["url"],
+                    "scraper_value": scr["value"],
+                    "scraper_name": scr.get("display_name") or scr["value"],
+                })
+        return out
+
+    if scrapers:
+        with ThreadPoolExecutor(max_workers=len(scrapers)) as pool:
+            futs = [pool.submit(_search_one, s) for s in scrapers]
+            for fut in as_completed(futs):
+                try:
+                    matched_movies.extend(fut.result())
+                except Exception:
+                    pass
+    return matched_movies
+
+
+@bp.route("/api/search")
+def api_global_search():
     owner = security.get_owner_key()
     raw_q = (request.args.get("q") or "").strip()
     q = raw_q.lower()
@@ -161,41 +202,7 @@ def api_global_search():
         return jsonify({"movies": [], "channels": [], "videos": [], "history": [], "bookmarks": []})
 
     # 1. Search installed VOD extensions (movies & series) in parallel
-    matched_movies = []
-    vega_providers = database.list_providers(provider_type="VEGA", active_only=True, owner_key=owner)
-    installed = set(database.get_installed_extensions(owner_key=owner))
-    if vega_providers and installed and len(raw_q) >= 2:
-        selected_url = database.get_setting("selected_vega_provider", "", owner_key=owner)
-        provider = next((p for p in vega_providers if p["url"] == selected_url), vega_providers[0])
-        try:
-            manifest = vega_runner.fetch_manifest(provider["url"])
-            scrapers = [m for m in manifest if m["value"] in installed][:3]
-        except Exception:
-            scrapers = [{"value": v, "display_name": v} for v in list(installed)[:3]]
-
-        def _search_one(scr):
-            items = vega_runner.search_posts(provider["url"], scr["value"], raw_q, page=1, owner_key=owner)
-            out = []
-            for it in (items or [])[:15]:
-                if isinstance(it, dict) and it.get("link"):
-                    out.append({
-                        "title": it.get("title") or "Untitled",
-                        "image": it.get("image") or "",
-                        "link": it.get("link"),
-                        "provider_url": provider["url"],
-                        "scraper_value": scr["value"],
-                        "scraper_name": scr.get("display_name") or scr["value"],
-                    })
-            return out
-
-        if scrapers:
-            with ThreadPoolExecutor(max_workers=len(scrapers)) as pool:
-                futs = [pool.submit(_search_one, s) for s in scrapers]
-                for fut in as_completed(futs):
-                    try:
-                        matched_movies.extend(fut.result())
-                    except Exception:
-                        pass
+    matched_movies = _search_vod_extensions(raw_q, owner)
 
     # 2. Search Live TV channels, direct videos, history & bookmarks
     iptv_providers = database.list_providers(provider_type="IPTV", active_only=True, owner_key=owner)
@@ -230,3 +237,56 @@ def api_movies_trailer():
         "embedUrl": f"https://www.youtube-nocookie.com/embed/{vid}?rel=0" if vid else "",
         "watchUrl": f"https://www.youtube.com/watch?v={vid}" if vid else "",
     })
+
+
+@bp.route("/api/movies/person")
+def api_movies_person():
+    name = (request.args.get("name") or "").strip()
+    role = (request.args.get("role") or "").strip()
+    if not name:
+        return jsonify({"error": "name is required"}), 400
+    return jsonify({"person": imdb_meta.fetch_person_info(name, role)})
+
+
+@bp.route("/api/movies/credit-detail")
+def api_movies_credit_detail():
+    import re
+
+    title = (request.args.get("title") or "").strip()
+    imdb_id = (request.args.get("imdb_id") or "").strip()
+    media_type = (request.args.get("type") or "movie").strip()
+    year = (request.args.get("year") or "").strip()
+    if not title and not imdb_id:
+        return jsonify({"error": "title or imdb_id is required"}), 400
+
+    owner = security.get_owner_key()
+    candidates = _search_vod_extensions(title, owner) if title else []
+    if candidates:
+        norm = lambda s: re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+        target_norm = norm(title)
+
+        def _score(item):
+            t_raw = (item.get("title") or "").lower()
+            t_clean = norm(re.sub(r"\b(19|20)\d{2}\b.*$", "", t_raw))
+            exact = 1 if (t_clean == target_norm or norm(t_raw).startswith(target_norm)) else 0
+            contains = 1 if target_norm and target_norm in norm(t_raw) else 0
+            yr_hit = 1 if (year and year in t_raw) else 0
+            return (exact, yr_hit, contains)
+
+        best = max(candidates, key=_score)
+        if _score(best)[0] or _score(best)[2]:
+            return jsonify({
+                "match": {
+                    "title": best["title"],
+                    "image": best.get("image") or "",
+                    "link": best["link"],
+                    "providerUrl": best["provider_url"],
+                    "scraperValue": best["scraper_value"],
+                }
+            })
+
+    meta = imdb_meta.enrich_meta(
+        {"title": title, "imdbId": imdb_id, "type": media_type, "year": year, "linkList": []},
+        fallback_title=title,
+    )
+    return jsonify({"meta": meta})

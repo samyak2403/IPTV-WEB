@@ -11,12 +11,18 @@ function _cleanCardTitle(raw) {
 
 async function openMovieDetail(item, forceRefresh = false) {
   const detailSeq = ++_detailReqSeq;
+  if (state.currentTab && state.currentTab !== "detail") {
+    state.detailBackTab = state.currentTab;
+  }
   state.currentDetail = { ...item, meta: null };
   try {
     sessionStorage.setItem("iptvmine_last_detail", JSON.stringify({
       title: item.title || "",
       image: item.image || "",
       link: item.link || "",
+      imdbId: item.imdbId || "",
+      type: item.type || "",
+      year: item.year || "",
       providerUrl: item.providerUrl || "",
       scraperValue: item.scraperValue || "",
     }));
@@ -45,11 +51,24 @@ async function openMovieDetail(item, forceRefresh = false) {
   if (castEl) { castEl.style.display = "none"; castEl.textContent = ""; }
   const creatorsEl = document.getElementById("detailCreators");
   if (creatorsEl) { creatorsEl.style.display = "none"; creatorsEl.textContent = ""; }
+  renderReleaseCountdown("", "");
   const galWrap = document.getElementById("detailGalleryWrap");
   const galGrid = document.getElementById("detailGalleryGrid");
   if (galWrap && galGrid) {
     galWrap.style.display = "block";
     galGrid.innerHTML = `<span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span>`;
+  }
+  const castWrap = document.getElementById("detailCastWrap");
+  const castGrid = document.getElementById("detailCastGrid");
+  if (castWrap && castGrid) {
+    castWrap.style.display = "none";
+    castGrid.innerHTML = "";
+  }
+  const crewWrap = document.getElementById("detailCrewWrap");
+  const crewGrid = document.getElementById("detailCrewGrid");
+  if (crewWrap && crewGrid) {
+    crewWrap.style.display = "none";
+    crewGrid.innerHTML = "";
   }
   const trWrap = document.getElementById("detailTrailerWrap");
   if (trWrap) trWrap.style.display = "none";
@@ -65,24 +84,47 @@ async function openMovieDetail(item, forceRefresh = false) {
   syncDetailBookmarkButton(item.link);
 
   try {
-    const params = new URLSearchParams({
-      provider_url: item.providerUrl,
-      scraper: item.scraperValue,
-      link: item.link,
-      title: cleanText(item.title || ""),
-    });
-    if (forceRefresh) params.set("refresh", "1");
-    const metaKey = `${item.providerUrl}::${item.scraperValue}::${item.link}`;
-    const metaHit = !forceRefresh ? uiCache.meta.get(metaKey) : null;
-    const { meta } = (metaHit && Date.now() - metaHit.at < UI_CACHE_TTL_MS)
-      ? { meta: metaHit.data }
-      : await api(`/api/movies/meta?${params.toString()}`).then((d) => {
-          if (d?.meta && (d.meta.title || (d.meta.linkList && d.meta.linkList.length))) {
-            uiCache.meta.set(metaKey, { data: d.meta, at: Date.now() });
-          }
-          return d;
-        });
+    let resolvedItem = { ...item };
+    let meta = null;
+    if (!resolvedItem.providerUrl || !resolvedItem.scraperValue) {
+      const cp = new URLSearchParams({
+        title: cleanText(resolvedItem.title || ""),
+        imdb_id: resolvedItem.imdbId || "",
+        type: resolvedItem.type || "movie",
+        year: resolvedItem.year || "",
+      });
+      const cd = await api(`/api/movies/credit-detail?${cp.toString()}`);
+      if (detailSeq !== _detailReqSeq) return;
+      if (cd?.match && cd.match.link && cd.match.providerUrl && cd.match.scraperValue) {
+        resolvedItem = { ...resolvedItem, ...cd.match };
+        state.currentDetail = { ...resolvedItem, meta: null };
+        syncDetailBookmarkButton(resolvedItem.link);
+      } else {
+        meta = cd?.meta || {};
+      }
+    }
+    if (!meta) {
+      const params = new URLSearchParams({
+        provider_url: resolvedItem.providerUrl,
+        scraper: resolvedItem.scraperValue,
+        link: resolvedItem.link,
+        title: cleanText(resolvedItem.title || ""),
+      });
+      if (forceRefresh) params.set("refresh", "1");
+      const metaKey = `${resolvedItem.providerUrl}::${resolvedItem.scraperValue}::${resolvedItem.link}`;
+      const metaHit = !forceRefresh ? uiCache.meta.get(metaKey) : null;
+      const resp = (metaHit && Date.now() - metaHit.at < UI_CACHE_TTL_MS)
+        ? { meta: metaHit.data }
+        : await api(`/api/movies/meta?${params.toString()}`).then((d) => {
+            if (d?.meta && (d.meta.title || (d.meta.linkList && d.meta.linkList.length))) {
+              uiCache.meta.set(metaKey, { data: d.meta, at: Date.now() });
+            }
+            return d;
+          });
+      meta = resp?.meta || {};
+    }
     if (detailSeq !== _detailReqSeq) return;
+    item = resolvedItem;
     state.currentDetail.meta = meta || {};
     const cardClean = _cleanCardTitle(item.title || "");
     const metaClean = cleanText(meta.title || "").trim();
@@ -132,6 +174,9 @@ async function openMovieDetail(item, forceRefresh = false) {
       creatorsEl.textContent = `Creators / Director: ${meta.director.join(", ")}`;
       creatorsEl.style.display = "block";
     }
+    renderReleaseCountdown(meta.releaseDate || "", meta.type || "");
+    renderDetailCast(meta.castDetails || [], meta.cast || []);
+    renderDetailCrew(meta.crewDetails || [], meta.director || []);
     renderDetailGallery(meta.screenshots || []);
     renderDetailTrailer(meta.trailerId || "", displayTitle, meta.year || "");
 
@@ -204,7 +249,7 @@ async function openMovieDetail(item, forceRefresh = false) {
 }
 
 function goBackFromDetail() {
-  navigate(state.previousTab || "home", true);
+  navigate(state.detailBackTab || state.previousTab || "home", true);
 }
 
 function closeDetailModal() {
@@ -217,9 +262,222 @@ function refreshCurrentDetail() {
 }
 
 function closeDownloadBox() {
-  const box = document.getElementById("detailDownloadBox");
+  const box = document.getElementById("downloadModal");
   if (box) box.style.display = "none";
 }
+let _releaseCountdownTimer = null;
+function renderReleaseCountdown(releaseDateStr, mediaType = "movie") {
+  clearInterval(_releaseCountdownTimer);
+  _releaseCountdownTimer = null;
+  const box = document.getElementById("detailReleaseCountdown");
+  if (!box) return;
+  const raw = String(releaseDateStr || "").trim();
+  if (!raw) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00Z` : raw;
+  const targetMs = Date.parse(iso);
+  if (!Number.isFinite(targetMs) || targetMs <= Date.now()) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  const label = String(mediaType || "").toLowerCase() === "series" ? "Series Releases in" : "Movies Releases in";
+  const dateLabel = new Date(targetMs).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const pad2 = (n) => String(Math.max(0, Math.floor(n))).padStart(2, "0");
+
+  const tick = () => {
+    const diffSec = Math.floor((targetMs - Date.now()) / 1000);
+    if (diffSec <= 0) {
+      clearInterval(_releaseCountdownTimer);
+      _releaseCountdownTimer = null;
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    const days = Math.floor(diffSec / 86400);
+    const hrs = Math.floor((diffSec % 86400) / 3600);
+    const mins = Math.floor((diffSec % 3600) / 60);
+    const secs = diffSec % 60;
+    box.innerHTML = `
+      <div class="release-countdown-head">
+        <span class="release-countdown-label">${escapeHtml(label)}</span>
+        <span class="badge" style="margin-left:0;">${escapeHtml(dateLabel)}</span>
+      </div>
+      <div class="release-countdown-timer" aria-live="off">
+        <div class="rc-unit"><span class="rc-num">${pad2(days)}</span><span class="rc-lbl">Days</span></div>
+        <span class="rc-sep">:</span>
+        <div class="rc-unit"><span class="rc-num">${pad2(hrs)}</span><span class="rc-lbl">Hrs</span></div>
+        <span class="rc-sep">:</span>
+        <div class="rc-unit"><span class="rc-num">${pad2(mins)}</span><span class="rc-lbl">Min</span></div>
+        <span class="rc-sep">:</span>
+        <div class="rc-unit"><span class="rc-num">${pad2(secs)}</span><span class="rc-lbl">Sec</span></div>
+      </div>`;
+  };
+
+  box.style.display = "flex";
+  tick();
+  _releaseCountdownTimer = setInterval(tick, 1000);
+}
+
+function _renderPeopleGrid(wrapId, gridId, countId, list, fallbackNames = [], fallbackRole = "") {
+  const wrap = document.getElementById(wrapId);
+  const grid = document.getElementById(gridId);
+  const countEl = document.getElementById(countId);
+  if (!wrap || !grid) return;
+  let items = Array.isArray(list) ? list.filter((c) => c && c.name) : [];
+  if (!items.length && Array.isArray(fallbackNames) && fallbackNames.length) {
+    items = fallbackNames.filter(Boolean).map((name) => ({ name: String(name), character: fallbackRole, image: "" }));
+  }
+  if (!items.length) {
+    wrap.style.display = "none";
+    grid.innerHTML = "";
+    return;
+  }
+  if (countEl) countEl.textContent = String(items.length);
+  wrap.style.display = "block";
+  grid.innerHTML = items
+    .map((c) => {
+      const name = cleanText(c.name || "");
+      const role = cleanText(c.character || "");
+      const img = (c.image || "").trim();
+      const words = name.split(/\s+/).filter(Boolean);
+      const initials = (words.length >= 2 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
+      const payload = safeJsonAttr({ name, role: role || "", image: img || "" });
+      return `<div class="cast-card" role="button" tabindex="0" aria-label="${escapeHtml(name)}" onclick='openPersonPage(${payload})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();openPersonPage(${payload});}'>
+        <div class="cast-photo-wrap">
+          <div class="cast-fallback" aria-hidden="true">${escapeHtml(initials)}</div>
+          ${img ? `<img class="cast-photo" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(img)}" alt="${escapeHtml(name)}" onerror="this.remove()" />` : ""}
+        </div>
+        <div class="cast-meta">
+          <div class="cast-name" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
+          ${role ? `<div class="cast-role" title="${escapeHtml(role)}">${escapeHtml(role)}</div>` : ""}
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function renderDetailCast(castDetails, fallbackNames = []) {
+  _renderPeopleGrid("detailCastWrap", "detailCastGrid", "detailCastCount", castDetails, fallbackNames, "");
+}
+
+function renderDetailCrew(crewDetails, fallbackDirectors = []) {
+  _renderPeopleGrid("detailCrewWrap", "detailCrewGrid", "detailCrewCount", crewDetails, fallbackDirectors, "Director / Creator");
+}
+
+function scrollToCast() {
+  const wrap = document.getElementById("detailCastWrap");
+  if (wrap && wrap.style.display !== "none") {
+    wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    showToast("No cast information available for this title");
+  }
+}
+
+function scrollToCrew() {
+  const wrap = document.getElementById("detailCrewWrap");
+  if (wrap && wrap.style.display !== "none") {
+    wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    showToast("No crew information available for this title");
+  }
+}
+
+let _personReqSeq = 0;
+async function openPersonPage(personOrName, role = "", image = "", pushUrl = true) {
+  const info = typeof personOrName === "object" && personOrName ? personOrName : { name: personOrName, role, image };
+  const name = cleanText(info.name || "").trim();
+  if (!name) return;
+  const seq = ++_personReqSeq;
+  if (state.currentTab && state.currentTab !== "person") {
+    state.personBackTab = state.currentTab;
+    state.personDetailSnapshot = state.currentTab === "detail" && state.currentDetail ? { ...state.currentDetail } : null;
+  }
+  state.currentPerson = { name, role: info.role || "", image: info.image || "" };
+  try { sessionStorage.setItem("iptvmine_last_person", JSON.stringify(state.currentPerson)); } catch {}
+  navigate("person", pushUrl);
+  window.scrollTo(0, 0);
+
+  document.getElementById("personName").textContent = name;
+  document.title = `${name} — IPTVMine Pro`;
+  const photoEl = document.getElementById("personPhoto");
+  if (info.image) { photoEl.style.display = "block"; photoEl.src = info.image; }
+  else { photoEl.style.display = "none"; photoEl.removeAttribute("src"); }
+  document.getElementById("personBadges").innerHTML = info.role ? `<span class="badge">${escapeHtml(info.role)}</span>` : "";
+  document.getElementById("personBio").innerHTML = `<span class="skel skel-line"></span><span class="skel skel-line short"></span>`;
+  document.getElementById("personCreditsCount").textContent = "0";
+  document.getElementById("personCreditsGrid").innerHTML = '<div class="skeleton-card"></div>'.repeat(8);
+
+  try {
+    const params = new URLSearchParams({ name, role: info.role || "" });
+    const { person } = await api(`/api/movies/person?${params.toString()}`);
+    if (seq !== _personReqSeq) return;
+    const p = person || {};
+    const finalName = cleanText(p.name || name);
+    document.getElementById("personName").textContent = finalName;
+    document.title = `${finalName} — IPTVMine Pro`;
+    const finalImg = p.image || info.image || "";
+    if (finalImg) { photoEl.style.display = "block"; photoEl.src = finalImg; }
+    document.getElementById("personBadges").innerHTML = [
+      p.subtitle ? `<span class="badge">${escapeHtml(p.subtitle)}</span>` : "",
+      p.born ? `<span class="badge">Born: ${escapeHtml(p.born)}</span>` : "",
+      p.birthPlace ? `<span class="badge">${escapeHtml(p.birthPlace)}</span>` : "",
+      p.imdbId ? `<span class="badge">${escapeHtml(p.imdbId)}</span>` : "",
+    ].join("");
+    document.getElementById("personBio").textContent = cleanText(p.bio || "No biography available.");
+
+    const credits = p.credits || [];
+    document.getElementById("personCreditsCount").textContent = String(credits.length);
+    const grid = document.getElementById("personCreditsGrid");
+    if (!credits.length) {
+      grid.innerHTML = `<div class="empty-state">No movies or TV shows found for ${escapeHtml(finalName)}.</div>`;
+      return;
+    }
+    grid.innerHTML = credits
+      .map((c) => {
+        const title = cleanText(c.title || "Untitled");
+        const initial = (title.trim()[0] || "M").toUpperCase();
+        const badge = [c.year, c.role || (c.type === "series" ? "Series" : "Movie")].filter(Boolean).join(" • ");
+        const creditPayload = safeJsonAttr({
+          title,
+          image: c.poster || "",
+          imdbId: c.imdbId || "",
+          type: c.type || "movie",
+          year: c.year || "",
+          link: c.imdbId ? `imdb:${c.imdbId}` : `title:${title}`,
+          providerUrl: "",
+          scraperValue: "",
+        });
+        return `<div class="poster-card" role="button" tabindex="0" aria-label="${escapeHtml(title)}" onclick='openMovieDetail(${creditPayload})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();openMovieDetail(${creditPayload});}'>
+          <div class="poster-media">
+            <div class="poster-fallback" aria-hidden="true">${escapeHtml(initial)}</div>
+            ${c.poster ? `<img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(c.poster)}" alt="${escapeHtml(title)}" onerror="this.remove()" />` : ""}
+            <div class="poster-scrim" aria-hidden="true"></div>
+            <div class="poster-hover-play" aria-hidden="true">${ICON_PLAY}</div>
+            ${badge ? `<div class="poster-badge">${escapeHtml(badge)}</div>` : ""}
+          </div>
+          <div class="poster-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+        </div>`;
+      })
+      .join("");
+  } catch (err) {
+    if (seq !== _personReqSeq) return;
+    document.getElementById("personBio").textContent = `Could not load profile: ${err.message}`;
+    document.getElementById("personCreditsGrid").innerHTML = "";
+  }
+}
+
+function goBackFromPerson() {
+  if (state.personBackTab === "detail" && state.personDetailSnapshot && state.personDetailSnapshot.link) {
+    openMovieDetail(state.personDetailSnapshot, false);
+    return;
+  }
+  navigate(state.personBackTab || state.previousTab || "home", true);
+}
+
 function renderDetailGallery(shots) {
   const wrap = document.getElementById("detailGalleryWrap");
   const grid = document.getElementById("detailGalleryGrid");
@@ -409,8 +667,8 @@ function filterDetailEpisodes() {
   }
   list.innerHTML = rows
     .map((ep) => `<div class="list-row episode-row">
-      <div class="episode-row-left">
-        <div class="episode-thumb-box" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>
+      <div class="episode-row-left" role="button" tabindex="0" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();state.episodeIndex=${ep.idx};resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)});}'>
+        <div class="episode-thumb-box">
           ${ep.thumbnail ? `<img class="episode-thumb-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(ep.thumbnail)}" data-fallback="${escapeHtml(ep.fallbackThumb || "")}" alt="" onerror="fallbackEpisodeThumb(this)" />` : ""}
           <span class="episode-thumb-badge">${escapeHtml(ep.epBadge)}</span>
           <span class="episode-thumb-play" aria-hidden="true">${ICON_PLAY}</span>
@@ -710,18 +968,75 @@ async function resolveDirectLink(link, title, mediaType) {
   }
 }
 
+function _buildDownloadHref(link, title, headers = {}) {
+  const raw = String(link || "").trim();
+  if (raw.startsWith("/api/zip/stream")) {
+    const u = new URL(raw, window.location.origin);
+    u.searchParams.delete("transcode");
+    u.searchParams.set("download", "1");
+    return `${u.pathname}${u.search}`;
+  }
+  if (raw.startsWith("/api/proxy")) {
+    try {
+      const u = new URL(raw, window.location.origin);
+      const target = u.searchParams.get("url");
+      if (target) {
+        let hdrs = headers || {};
+        const rawHdrs = u.searchParams.get("headers");
+        if (rawHdrs) {
+          try { hdrs = JSON.parse(rawHdrs); } catch {}
+        }
+        return downloadUrl(target, title, hdrs);
+      }
+    } catch {}
+  }
+  return downloadUrl(raw, title, headers || {});
+}
+
+function _renderDownloadMirrors(title, streams) {
+  const list = document.getElementById("detailDownloadList");
+  if (!list) return;
+  document.getElementById("detailDownloadTitle").textContent = `Download: ${cleanText(title)}`;
+  if (!streams || !streams.length) {
+    list.innerHTML = `<div class="empty-state">No downloadable mirrors found for this source.</div>`;
+    return;
+  }
+  list.innerHTML = streams
+    .map((s, idx) => {
+      const isHls = (s.link || "").toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
+      const fname = `${cleanText(title)}${s.quality ? " " + s.quality : ""}`.trim();
+      const dlHref = _buildDownloadHref(s.link, fname, s.headers || {});
+      return `<div class="list-row">
+        <div class="row-info">
+          <div class="row-title">${escapeHtml(s.server || `Mirror ${idx + 1}`)} ${s.quality ? `<span class="badge">${escapeHtml(s.quality)}</span>` : ""} ${isHls ? `<span class="badge">HLS</span>` : ""}</div>
+          <div class="row-sub" style="word-break:break-all;">${escapeHtml((s.link || "").slice(0, 90))}${(s.link || "").length > 90 ? "..." : ""}</div>
+        </div>
+        <div class="row-actions">
+          <button class="ghost-btn" onclick='navigator.clipboard?.writeText(${safeJsonAttr(s.link)}).then(() => showToast("Link copied!"))'>Copy URL</button>
+          <a class="primary-btn" style="text-decoration:none;" href="${escapeHtml(dlHref)}" download onclick='showToast("Starting download...")'>${ICON_DOWNLOAD}<span>Download</span></a>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function _openDownloadDialogLoading(title) {
+  const modal = document.getElementById("downloadModal");
+  const list = document.getElementById("detailDownloadList");
+  const titleEl = document.getElementById("detailDownloadTitle");
+  if (titleEl) titleEl.textContent = `Download: ${cleanText(title)}`;
+  if (list) list.innerHTML = `<div class="empty-state">Fetching download mirrors...</div>`;
+  if (modal) modal.style.display = "flex";
+}
+
 async function resolveForDownload(link, title, mediaType) {
-  const overlay = document.getElementById("resolvingOverlay");
-  const statusEl = document.getElementById("resolvingStatusText");
-  overlay.style.display = "flex";
-  statusEl.textContent = "Fetching download mirrors...";
+  _openDownloadDialogLoading(title);
+  const list = document.getElementById("detailDownloadList");
   try {
     let streams = [];
     if (String(link || "").startsWith("/api/zip/stream")) {
-      window.location.href = link + (link.includes("?") ? "&" : "?") + "download=1";
-      return;
-    }
-    if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
+      streams = [{ server: "ZIP Episode Direct", link, headers: {} }];
+    } else if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
       streams = [{ server: "Direct File", link, headers: {} }];
     } else {
       const res = await api("/api/movies/resolve-stream", {
@@ -735,52 +1050,27 @@ async function resolveForDownload(link, title, mediaType) {
         }),
       });
       streams = res.streams || [];
+      if (!streams.length) {
+        if (list) list.innerHTML = `<div class="empty-state">${escapeHtml(res.error || "No downloadable mirrors found for this source.")}</div>`;
+        return;
+      }
     }
-    if (!streams.length) {
-      showToast("No downloadable mirrors found for this source.");
-      return;
-    }
-    const box = document.getElementById("detailDownloadBox");
-    const list = document.getElementById("detailDownloadList");
-    document.getElementById("detailDownloadTitle").textContent = `Download: ${cleanText(title)}`;
-    list.innerHTML = streams
-      .map((s, idx) => {
-        const isHls = (s.link || "").toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
-        const fname = `${cleanText(title)}${s.quality ? " " + s.quality : ""}`.trim();
-        const dlHref = downloadUrl(s.link, fname, s.headers || {});
-        return `<div class="list-row">
-          <div class="row-info">
-            <div class="row-title">${escapeHtml(s.server || `Mirror ${idx + 1}`)} ${s.quality ? `<span class="badge">${escapeHtml(s.quality)}</span>` : ""} ${isHls ? `<span class="badge">HLS</span>` : ""}</div>
-            <div class="row-sub" style="word-break:break-all;">${escapeHtml((s.link || "").slice(0, 90))}${(s.link || "").length > 90 ? "..." : ""}</div>
-          </div>
-          <div class="row-actions">
-            <button class="ghost-btn" onclick='navigator.clipboard?.writeText(${safeJsonAttr(s.link)}).then(() => showToast("Link copied!"))'>Copy URL</button>
-            <a class="primary-btn" style="text-decoration:none;" href="${escapeHtml(dlHref)}" download>${ICON_DOWNLOAD}<span>Download</span></a>
-          </div>
-        </div>`;
-      })
-      .join("");
-    box.style.display = "block";
-    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    _renderDownloadMirrors(title, streams);
   } catch (err) {
+    if (list) list.innerHTML = `<div class="empty-state">Download error: ${escapeHtml(err.message)}</div>`;
     showToast(`Download error: ${err.message}`);
-  } finally {
-    overlay.style.display = "none";
   }
 }
 
 function downloadCurrentStream() {
   if (!state.currentStreamUrl) return showToast("No active stream to download");
   const title = cleanText(state.playerMeta?.title || "video");
-  const activeStream = state.playerStreams?.find((s) => s.link === state.currentStreamUrl);
-  const href = downloadUrl(state.currentStreamUrl, title, activeStream?.headers || {});
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = "";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  showToast(`Starting download: ${title}`);
+  const streams = (state.playerStreams && state.playerStreams.length)
+    ? state.playerStreams
+    : [{ server: "Current Stream", link: state.currentStreamUrl, headers: {} }];
+  const modal = document.getElementById("downloadModal");
+  _renderDownloadMirrors(title, streams);
+  if (modal) modal.style.display = "flex";
 }
 
 async function syncDetailBookmarkButton(link) {

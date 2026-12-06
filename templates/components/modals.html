@@ -36,23 +36,6 @@
     </div>
   </div>
 
-  <!-- Global Search Modal (Shortcut: /) -->
-  <div class="modal-backdrop" id="globalSearchModal" style="display:none;" onclick="if(event.target===this) closeGlobalSearch()">
-    <div class="modal-card" style="max-width:680px;">
-      <div class="card-head">
-        <h2>Global Search</h2>
-        <button class="icon-btn" onclick="closeGlobalSearch()"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
-      </div>
-      <div class="form-group">
-        <input type="search" id="globalSearchInput" class="text-input" placeholder="Search movies, series, Live TV channels, bookmarks..." oninput="runGlobalSearch()" onkeydown="if(event.key==='Enter') runGlobalSearch(true)" />
-      </div>
-      <div id="globalSearchResults" class="stack-list">
-        <div class="empty-state">Type to search across movies, series, Live TV channels, and saved items.</div>
-      </div>
-    </div>
-  </div>
-
-
   <!-- Hidden Channels Modal -->
   <div class="modal-backdrop" id="hiddenChannelsModal" style="display:none;" onclick="if(event.target===this) closeHiddenChannelsModal()">
     <div class="modal-card">
@@ -76,6 +59,23 @@
       <div class="modal-actions">
         <button class="ghost-btn" onclick="promptCreateCustomGroup()">+ New Group</button>
         <button class="primary-btn" onclick="closeGroupPickerModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Download Options Dialog -->
+  <div class="modal-backdrop" id="downloadModal" style="display:none;" onclick="if(event.target===this) closeDownloadBox()">
+    <div class="modal-card" style="max-width:580px;">
+      <div class="card-head">
+        <div>
+          <h2 id="detailDownloadTitle" style="margin:0;">Download Options</h2>
+          <p class="muted" style="margin:4px 0 0;font-size:0.85rem;">Choose a server below to download directly to your device.</p>
+        </div>
+        <button class="icon-btn" aria-label="Close Download Dialog" onclick="closeDownloadBox()"><svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div id="detailDownloadList" class="stack-list"></div>
+      <div class="modal-actions" style="margin-top:14px;">
+        <button class="ghost-btn" onclick="closeDownloadBox()" style="grid-column:1 / -1;">Close</button>
       </div>
     </div>
   </div>

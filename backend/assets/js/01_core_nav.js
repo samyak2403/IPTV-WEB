@@ -16,6 +16,8 @@ function clearClientContentCache() {
   uiCache.homeVodAt = 0;
   uiCache.moviesLoaded = false;
   uiCache.channelsLoaded = false;
+  state.homeRowPages = {};
+  state.homeRowExhausted = {};
   uiCache.meta.clear();
   uiCache.episodes.clear();
   uiCache.posts.clear();
@@ -105,6 +107,9 @@ const state = {
   currentDetailEpisodes: [],
   homeActiveRowIdx: 0,
   homeRowPages: {},
+  homeRowExhausted: {},
+  _loadingHomeMore: false,
+  _loadingMoviesMore: false,
   currentUser: null,
   pendingVerifyEmail: "",
   adminSubTab: "users",
@@ -119,6 +124,9 @@ const state = {
   selectedCategory: null,
   moviePage: 1,
   currentDetail: null,
+  detailBackTab: "home",
+  currentPerson: null,
+  personBackTab: "detail",
   playerStreams: [],
   playerMeta: null,
   hls: null,
@@ -139,6 +147,8 @@ const state = {
 };
 
 const THEMES = ["amoled", "dark", "light"];
+const DEVICE_MODES = ["auto", "android", "desktop", "tv"];
+const DEVICE_MODE_LABELS = { auto: "Auto", android: "Android", desktop: "Desktop", tv: "TV" };
 
 function showToast(msg) {
   const el = document.getElementById("toast");
@@ -203,6 +213,8 @@ const TAB_ROUTES = {
   history: { path: "/history", title: "Watch History & Bookmarks — IPTVMine Pro" },
   settings: { path: "/settings", title: "Settings — IPTVMine Pro" },
   detail: { path: "/detail", title: "Details — IPTVMine Pro" },
+  person: { path: "/person", title: "Person — IPTVMine Pro" },
+  search: { path: "/search", title: "Search — IPTVMine Pro" },
   login: { path: "/login", title: "Sign In — IPTVMine Pro" },
   register: { path: "/register", title: "Register — IPTVMine Pro" },
   "verify-email": { path: "/verify-email", title: "Verify Email — IPTVMine Pro" },
@@ -218,6 +230,8 @@ function tabFromPath(pathname) {
   if (p === "/history" || p === "/bookmarks") return "history";
   if (p === "/settings") return "settings";
   if (p === "/detail") return "detail";
+  if (p === "/person") return "person";
+  if (p === "/search") return "search";
   if (p === "/login") return "login";
   if (p === "/register") return "register";
   if (p === "/verify-email") return "verify-email";
@@ -239,13 +253,23 @@ function navigate(tab, pushUrl = true) {
     } catch {}
     safeTab = "home";
   }
-  if (state.currentTab && state.currentTab !== "detail") {
+  if (safeTab === "person" && !state.currentPerson) {
+    try {
+      const savedP = JSON.parse(sessionStorage.getItem("iptvmine_last_person") || "null");
+      if (savedP && savedP.name) {
+        openPersonPage(savedP.name, savedP.role || "", savedP.image || "", false);
+        return;
+      }
+    } catch {}
+    safeTab = "home";
+  }
+  if (state.currentTab && state.currentTab !== "detail" && state.currentTab !== "search" && state.currentTab !== "person") {
     uiCache.scrollByTab[state.currentTab] = window.scrollY || 0;
-    if (safeTab === "detail") state.previousTab = state.currentTab;
+    if (safeTab === "detail" || safeTab === "search") state.previousTab = state.currentTab;
   }
   state.currentTab = safeTab;
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${safeTab}`));
-  const activeNavTab = safeTab === "detail" ? (state.previousTab || "movies") : safeTab;
+  const activeNavTab = (safeTab === "detail" || safeTab === "search" || safeTab === "person") ? (state.previousTab || "home") : safeTab;
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === activeNavTab));
 
   const routeInfo = TAB_ROUTES[safeTab];
@@ -259,9 +283,13 @@ function navigate(tab, pushUrl = true) {
   else if (safeTab === "movies") loadMoviesTab();
   else if (safeTab === "history") loadHistoryAndBookmarks();
   else if (safeTab === "settings") loadSettingsTab();
+  else if (safeTab === "search") setTimeout(() => document.getElementById("globalSearchInput")?.focus(), 50);
   else if (safeTab === "admin") initAdminPage();
   const savedY = uiCache.scrollByTab[safeTab] || 0;
-  requestAnimationFrame(() => window.scrollTo(0, savedY));
+  requestAnimationFrame(() => {
+    window.scrollTo(0, savedY);
+    _syncAutoLoadMoreObservers();
+  });
 }
 
 window.addEventListener("popstate", (e) => {
@@ -282,11 +310,41 @@ async function cycleTheme() {
   await api("/api/settings", { method: "POST", body: JSON.stringify({ theme: next }) }).catch(() => {});
 }
 
+function normalizeDeviceMode(mode) {
+  const m = String(mode || "auto").toLowerCase();
+  return DEVICE_MODES.includes(m) ? m : "auto";
+}
+
+function applyDeviceMode(mode) {
+  const m = normalizeDeviceMode(mode);
+  document.body.classList.remove("tv-mode", "device-android", "device-desktop");
+  if (m === "tv") document.body.classList.add("tv-mode");
+  else if (m === "android") document.body.classList.add("device-android");
+  else if (m === "desktop") document.body.classList.add("device-desktop");
+  const btn = document.getElementById("tvModeBtn");
+  if (btn) btn.textContent = DEVICE_MODE_LABELS[m] || "Auto";
+  const sel = document.getElementById("deviceModeSelect");
+  if (sel) sel.value = m;
+  state.settings.tv_mode = m;
+  try { localStorage.setItem("iptvmine_device_mode", m); } catch {}
+  return m;
+}
+
+async function setDeviceMode(mode, silent = false) {
+  const m = applyDeviceMode(mode);
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ tv_mode: m }) }).catch(() => {});
+  if (!silent) showToast(`Layout: ${DEVICE_MODE_LABELS[m]} mode`);
+}
+
+async function cycleDeviceMode() {
+  const cur = normalizeDeviceMode(state.settings?.tv_mode);
+  const next = DEVICE_MODES[(DEVICE_MODES.indexOf(cur) + 1) % DEVICE_MODES.length];
+  await setDeviceMode(next);
+}
+
 async function toggleTvMode() {
-  const enabled = !document.body.classList.contains("tv-mode");
-  document.body.classList.toggle("tv-mode", enabled);
-  document.getElementById("tvModeBtn").textContent = enabled ? "TV: ON" : "TV Mode";
-  await api("/api/settings", { method: "POST", body: JSON.stringify({ tv_mode: enabled ? "tv" : "mobile" }) }).catch(() => {});
+  const cur = normalizeDeviceMode(state.settings?.tv_mode);
+  await setDeviceMode(cur === "tv" ? "auto" : "tv");
 }
 
 // ── Home Tab ────────────────────────────────────────────────────────────────
@@ -297,7 +355,7 @@ async function loadHome(force = false) {
   const liveEl = document.getElementById("homeLiveChannels");
 
   if (force || !uiCache.homeVod || (Date.now() - uiCache.homeVodAt >= UI_CACHE_TTL_MS)) {
-    vodEl.innerHTML = `<div class="skeleton-row">${'<div class="skeleton-card"></div>'.repeat(6)}</div>`;
+    vodEl.innerHTML = `<div class="poster-grid poster-grid-portal">${'<div class="skeleton-card"></div>'.repeat(6)}</div>`;
   }
 
   // 0. Dashboard stats, Continue Watching, and Favorite Channels
@@ -383,11 +441,37 @@ function selectHomeVodRow(idx) {
   if (uiCache.homeVod) renderHomeVodGrid(uiCache.homeVod);
 }
 
+let _autoLoadObserver = null;
+function _syncAutoLoadMoreObservers() {
+  if (typeof IntersectionObserver !== "function") return;
+  if (!_autoLoadObserver) {
+    _autoLoadObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          if (entry.target.id === "homeLoadMoreBtn" && state.currentTab === "home") {
+            loadMoreHomeVod();
+          } else if (entry.target.id === "movieLoadMoreBar" && state.currentTab === "movies") {
+            loadMoreMovies();
+          }
+        }
+      },
+      { rootMargin: "320px 0px" }
+    );
+  }
+  _autoLoadObserver.disconnect();
+  const homeBtn = document.getElementById("homeLoadMoreBtn");
+  if (homeBtn && !homeBtn.disabled) _autoLoadObserver.observe(homeBtn);
+  const movieBar = document.getElementById("movieLoadMoreBar");
+  if (movieBar && movieBar.style.display !== "none") _autoLoadObserver.observe(movieBar);
+}
+
 function renderHomeVodGrid(data) {
   const vodEl = document.getElementById("homeVodRows");
   if (!vodEl || !data || !data.rows || !data.rows.length) return;
   const activeIdx = Math.min(state.homeActiveRowIdx || 0, data.rows.length - 1);
   const row = data.rows[activeIdx];
+  const exhausted = Boolean(state.homeRowExhausted[activeIdx]);
   const tabsHtml = data.rows
     .map((r, i) => `<button class="chip ${i === activeIdx ? "active" : ""}" onclick="selectHomeVodRow(${i})">${escapeHtml(r.title)}</button>`)
     .join("");
@@ -397,20 +481,22 @@ function renderHomeVodGrid(data) {
       ${data.scraper?.display_name ? `<span class="badge">${escapeHtml(data.scraper.display_name)}</span>` : ""}
     </div>
     <div class="poster-grid poster-grid-portal">
-      ${(row.items || []).map((m) => renderPosterCard(m, data.provider_url, data.scraper?.value || "")).join("")}
+      ${(row.items || []).map((m, idx) => renderPosterCard(m, data.provider_url, data.scraper?.value || "", { categoryTitle: row.title || "", sourceView: "home", index: idx })).join("")}
     </div>
-    <div class="center-bar">
-      <button class="ghost-btn" id="homeLoadMoreBtn" onclick="loadMoreHomeVod()">Load More</button>
-    </div>`;
+    ${exhausted ? "" : `<div class="center-bar"><button class="ghost-btn" id="homeLoadMoreBtn" onclick="loadMoreHomeVod()">Load More</button></div>`}`;
+  _syncAutoLoadMoreObservers();
 }
 
 async function loadMoreHomeVod() {
+  if (state._loadingHomeMore) return;
   const data = uiCache.homeVod;
   if (!data || !data.rows || !data.rows.length) return;
   const activeIdx = Math.min(state.homeActiveRowIdx || 0, data.rows.length - 1);
+  if (state.homeRowExhausted[activeIdx]) return;
   const row = data.rows[activeIdx];
   const nextPage = (state.homeRowPages[activeIdx] || 1) + 1;
   const btn = document.getElementById("homeLoadMoreBtn");
+  state._loadingHomeMore = true;
   if (btn) { btn.disabled = true; btn.textContent = "Loading..."; }
   try {
     const params = new URLSearchParams({
@@ -421,35 +507,108 @@ async function loadMoreHomeVod() {
     });
     const res = await api(`/api/movies/posts?${params.toString()}`);
     const newItems = res.items || [];
-    if (newItems.length) {
-      const existing = new Set((row.items || []).map((x) => x.link));
-      newItems.forEach((it) => { if (!existing.has(it.link)) row.items.push(it); });
+    const existing = new Set((row.items || []).map((x) => x.link));
+    let added = 0;
+    newItems.forEach((it) => {
+      if (!existing.has(it.link)) {
+        existing.add(it.link);
+        row.items.push(it);
+        added++;
+      }
+    });
+    if (added > 0) {
       state.homeRowPages[activeIdx] = nextPage;
+      state._loadingHomeMore = false;
       renderHomeVodGrid(data);
     } else {
-      showToast("No more titles in this category");
-      if (btn) { btn.disabled = false; btn.textContent = "Load More"; }
+      state.homeRowExhausted[activeIdx] = true;
+      state._loadingHomeMore = false;
+      renderHomeVodGrid(data);
     }
   } catch (err) {
     showToast(`Failed to load more: ${err.message}`);
     if (btn) { btn.disabled = false; btn.textContent = "Load More"; }
+  } finally {
+    state._loadingHomeMore = false;
   }
 }
 
-function renderPosterCard(m, providerUrl, scraperValue) {
-  const payload = JSON.stringify({
+function formatPosterCardTitle(raw) {
+  const cleaned = cleanText(raw || "").trim();
+  if (!cleaned) return "Untitled";
+  let shortTitle = cleaned
+    .replace(/^(download|watch\s+online|watch)\s+/i, "")
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\b(DS4K|4K\s*UHD|4K|2160p|1080p|720p|480p|360p|WEB-?DL|WEBRip|HDRip|HQ-?HDTC|HDTC|HDCAM|CAMRip|Pre-?DVD|BluRay|BDRip|DVDRip|x264|x265|HEVC|10bit|ESub|ESubs|Dual\s*Audio|Multi\s*Audio|Full\s*Movie|Hindi\s*Dubbed|Hindi|Tamil|Telugu|Malayalam|Kannada|Marathi|Punjabi|Bengali|English|Uncut|Extended|Org|NF|AMZN|\|.*$).*$/i, "")
+    .replace(/\(\s*(19|20)\d{2}\s*\)\s*$/, "")
+    .replace(/[\s•–—|:,-]+$/, "")
+    .replace(/\(\s*$/, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return shortTitle || cleaned;
+}
+
+function resolvePosterCardBadge(m, ctx = {}) {
+  const explicit = cleanText(m?.badge || m?.tag || "").trim();
+  if (explicit) return explicit;
+
+  const rawTitle = cleanText(m?.title || "");
+  const catTitle = cleanText(ctx?.categoryTitle || "").trim();
+  const sourceView = String(ctx?.sourceView || "").toLowerCase();
+
+  const isRecentCat = /\b(latest|recent|new(\s+(release|added|arrival|movie|upload))?|just\s+added|fresh)\b/i.test(catTitle);
+  const isTrendingCat = /\b(trending|popular|top\s*\d*|hot|featured|must\s*watch)\b/i.test(catTitle);
+  const isUpcomingCat = /\b(upcoming|coming\s+soon)\b/i.test(catTitle);
+
+  if (/\b(s0?\d+\s*e0?\d+|ep(isode)?\s*\d+)\b/i.test(rawTitle)) return "New Episode";
+  if (/\b(season\s*\d+|s0?\d+)\b/i.test(rawTitle)) return "New Season";
+  if (/\b(4k|2160p|uhd|ds4k)\b/i.test(rawTitle)) return "4K UHD";
+
+  if (isRecentCat) return "Recently added";
+  if (isTrendingCat) return "Trending";
+  if (isUpcomingCat) return "Coming soon";
+
+  if (/\b(web\s*series|tv\s*series|series|k-?drama|anime)\b/i.test(rawTitle) || /\b(series|tv\s*show|k-?drama|anime)\b/i.test(catTitle)) {
+    return "Web Series";
+  }
+  if (/\b(1080p|bluray|bdrip|remux)\b/i.test(rawTitle)) return "1080p HD";
+  if (/\b(dual\s*audio|multi\s*audio)\b/i.test(rawTitle)) return "Dual Audio";
+  if (/\b(web-?dl|webrip)\b/i.test(rawTitle)) return "WEB-DL";
+  if (/\b(hq-?hdtc|hdtc|hdcam|camrip|pre-?dvd)\b/i.test(rawTitle)) return "Pre-DVD";
+  if (/\b(720p|hdrip)\b/i.test(rawTitle)) return "HD";
+
+  if (sourceView === "bookmarks") return "Saved";
+  if (sourceView === "home") return "Recently added";
+  if (sourceView === "movies" || sourceView === "search") {
+    const cleanCat = catTitle.replace(/^[^a-zA-Z0-9]+/, "").trim();
+    if (cleanCat && cleanCat.length <= 16) return cleanCat;
+    return "Recently added";
+  }
+  return "";
+}
+
+function renderPosterCard(m, providerUrl, scraperValue, ctx = {}) {
+  const rawTitle = cleanText(m.title || "Untitled");
+  const displayTitle = formatPosterCardTitle(rawTitle);
+  const badge = resolvePosterCardBadge(m, ctx);
+  const initial = (displayTitle.trim()[0] || "M").toUpperCase();
+  const imgUrl = (m.image || "").trim();
+  const payload = safeJsonAttr({
     title: m.title || "Untitled",
-    image: m.image || "",
+    image: imgUrl,
     link: m.link || "",
     providerUrl,
     scraperValue,
   });
-  return `<div class="poster-card" tabindex="0" onclick='openMovieDetail(${payload.replace(/'/g, "&#39;")})'>
+  return `<div class="poster-card" role="button" tabindex="0" aria-label="${escapeHtml(displayTitle)}" onclick='openMovieDetail(${payload})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();openMovieDetail(${payload});}'>
     <div class="poster-media">
-      <img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(m.image || "")}" alt="${escapeHtml(cleanText(m.title))}" onerror="this.style.opacity=0.2" />
+      <div class="poster-fallback" aria-hidden="true">${escapeHtml(initial)}</div>
+      ${imgUrl ? `<img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(imgUrl)}" alt="${escapeHtml(displayTitle)}" onerror="this.remove()" />` : ""}
+      <div class="poster-scrim" aria-hidden="true"></div>
       <div class="poster-hover-play" aria-hidden="true">${ICON_PLAY}</div>
+      ${badge ? `<div class="poster-badge">${escapeHtml(badge)}</div>` : ""}
     </div>
-    <div class="poster-title" title="${escapeHtml(cleanText(m.title))}">${escapeHtml(cleanText(m.title))}</div>
+    <div class="poster-title" title="${escapeHtml(rawTitle)}">${escapeHtml(displayTitle)}</div>
   </div>`;
 }
 
@@ -653,7 +812,13 @@ function selectMovieCategory(idx) {
 async function fetchMoviePosts(page = 1, append = false) {
   const grid = document.getElementById("movieGrid");
   const moreBar = document.getElementById("movieLoadMoreBar");
-  if (!append) grid.innerHTML = `<div class="empty-state">Loading titles...</div>`;
+  const moreBtn = moreBar?.querySelector("button");
+  if (!append) grid.innerHTML = '<div class="skeleton-card"></div>'.repeat(10);
+  else {
+    if (state._loadingMoviesMore) return;
+    state._loadingMoviesMore = true;
+    if (moreBtn) { moreBtn.disabled = true; moreBtn.textContent = "Loading..."; }
+  }
 
   try {
     const params = new URLSearchParams({
@@ -671,8 +836,9 @@ async function fetchMoviePosts(page = 1, append = false) {
           return d;
         });
     uiCache.moviesLoaded = true;
+    const catTitle = state.selectedCategory?.title || "";
     const html = (data.items || [])
-      .map((m) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value))
+      .map((m, idx) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value, { categoryTitle: catTitle, sourceView: "movies", index: idx }))
       .join("");
     if (append) grid.insertAdjacentHTML("beforeend", html);
     else grid.innerHTML = html || `<div class="empty-state">No titles found in this category.</div>`;
@@ -680,6 +846,12 @@ async function fetchMoviePosts(page = 1, append = false) {
     moreBar.style.display = (data.items || []).length >= 10 ? "block" : "none";
   } catch (err) {
     if (!append) grid.innerHTML = `<div class="empty-state">Failed to load movies: ${escapeHtml(err.message)}</div>`;
+  } finally {
+    if (append) {
+      state._loadingMoviesMore = false;
+      if (moreBtn) { moreBtn.disabled = false; moreBtn.textContent = "Load More"; }
+    }
+    _syncAutoLoadMoreObservers();
   }
 }
 
@@ -701,7 +873,7 @@ async function searchMovies() {
     });
     const data = await api(`/api/movies/search?${params.toString()}`);
     grid.innerHTML =
-      (data.items || []).map((m) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value)).join("") ||
+      (data.items || []).map((m, idx) => renderPosterCard(m, state.movieProviderUrl, state.selectedScraper.value, { categoryTitle: "", sourceView: "search", index: idx })).join("") ||
       `<div class="empty-state">No results for "${escapeHtml(q)}".</div>`;
     document.getElementById("movieLoadMoreBar").style.display = "none";
   } catch (err) {

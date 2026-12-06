@@ -21,6 +21,7 @@
                   <p id="detailSynopsis" class="detail-synopsis"></p>
                   <p id="detailCast" class="detail-cast muted" style="display:none;"></p>
                   <p id="detailCreators" class="detail-cast muted" style="display:none;"></p>
+                  <div id="detailReleaseCountdown" class="release-countdown-box" style="display:none;"></div>
                   <div class="detail-actions">
                     <button class="primary-btn" id="detailQuickPlayBtn" onclick="quickPlayCurrentDetail()">
                       <svg class="svg-icon sm" viewBox="0 0 24 24" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
@@ -38,23 +39,20 @@
                       <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                       <span>Bookmark</span>
                     </button>
+                    <button class="ghost-btn" id="detailCastBtn" onclick="scrollToCast()">
+                      <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                      <span>Cast</span>
+                    </button>
+                    <button class="ghost-btn" id="detailCrewBtn" onclick="scrollToCrew()">
+                      <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                      <span>Crew</span>
+                    </button>
                   </div>
                 </div>
               </div>
             </div>
 
             <div class="detail-body">
-              <div id="detailDownloadBox" class="download-drawer" style="display:none;">
-                <div class="card-head" style="margin-bottom:10px;">
-                  <div>
-                    <h3 style="margin:0;" id="detailDownloadTitle">Download Options</h3>
-                    <p class="muted" style="margin:4px 0 0;font-size:0.85rem;">Choose a server below to download directly to your device.</p>
-                  </div>
-                  <button class="icon-btn" onclick="closeDownloadBox()">Close</button>
-                </div>
-                <div id="detailDownloadList" class="stack-list"></div>
-              </div>
-
               <div class="detail-section-box">
                 <div class="card-head" style="margin-bottom:10px;">
                   <h3 style="margin:0;">Stream &amp; Server Options</h3>
@@ -68,6 +66,22 @@
                   <input type="search" id="detailEpisodeFilter" class="search-input" placeholder="Filter episodes..." oninput="filterDetailEpisodes()" />
                 </div>
                 <div id="detailEpisodes" class="stack-list"></div>
+              </div>
+
+              <!-- Cast Portraits Section -->
+              <div id="detailCastWrap" class="detail-section-box" style="display:none;">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <h3 style="margin:0;">Cast <span class="badge" id="detailCastCount">0</span></h3>
+                </div>
+                <div id="detailCastGrid" class="cast-grid"></div>
+              </div>
+
+              <!-- Crew Portraits Section -->
+              <div id="detailCrewWrap" class="detail-section-box" style="display:none;">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <h3 style="margin:0;">Crew <span class="badge" id="detailCrewCount">0</span></h3>
+                </div>
+                <div id="detailCrewGrid" class="cast-grid"></div>
               </div>
 
               <!-- Preview Screenshots / Stills Gallery -->
