@@ -1,20 +1,68 @@
-        <!-- EMAIL OTP VERIFICATION PAGE -->
-        <section class="tab-panel" id="tab-verify-email">
-          <div class="auth-card">
-            <h1>Verify Your Email</h1>
-            <p class="muted">Enter the 6-digit OTP sent to <strong id="verifyEmailDisplay">your email</strong>.</p>
-            <div class="form-group">
-              <label for="verifyEmailInput">Email Address</label>
-              <input type="email" id="verifyEmailInput" class="text-input" placeholder="you@example.com" />
+        <!-- EMAIL OTP VERIFICATION PAGE (Full-Page OTP UI) -->
+        <section class="tab-panel auth-fullpage-panel" id="tab-verify-email">
+          <div class="auth-fullpage auth-theme-otp">
+            <div class="auth-stage">
+              <div class="auth-aurora" aria-hidden="true"></div>
+              <div class="auth-stage-grid" aria-hidden="true"></div>
+              <div class="auth-stage-inner">
+                <div class="auth-eyebrow">
+                  <span class="auth-eyebrow-dot"></span>
+                  <span>Email Verification</span>
+                </div>
+                <div class="auth-otp-shield" aria-hidden="true">
+                  <div class="auth-otp-ring"></div>
+                  <div class="auth-otp-ring auth-otp-ring-2"></div>
+                  <div class="auth-otp-core">
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+                  </div>
+                </div>
+                <h1 class="auth-stage-title">Check Your Inbox for the 6-Digit Code</h1>
+                <p class="auth-stage-sub">We dispatched a one-time verification code to <strong id="verifyEmailDisplay">your email</strong>. Enter or paste all 6 digits to activate your account.</p>
+                <div class="auth-otp-meta-pills">
+                  <span class="auth-meta-pill">SHA-256 Encrypted</span>
+                  <span class="auth-meta-pill">Valid 10 Minutes</span>
+                  <span class="auth-meta-pill">Paste-Ready 6 Boxes</span>
+                </div>
+              </div>
             </div>
-            <div class="form-group">
-              <label for="verifyOtpInput">6-Digit OTP Code</label>
-              <input type="text" id="verifyOtpInput" class="text-input otp-input" maxlength="6" inputmode="numeric" placeholder="000000" onkeydown="if(event.key==='Enter') submitVerifyEmailOtp()" />
-            </div>
-            <div id="verifyError" class="auth-alert" style="display:none;"></div>
-            <button class="primary-btn auth-submit-btn" id="verifySubmitBtn" onclick="submitVerifyEmailOtp()">Verify Email</button>
-            <div class="auth-switch">
-              <button class="ghost-btn" onclick="resendEmailOtp()">Resend OTP</button>
+
+            <div class="auth-form-pane">
+              <div class="auth-form-box">
+                <div class="auth-form-header">
+                  <h2>Verify Your Email</h2>
+                  <p class="muted">Enter the 6-digit OTP sent to your email address below.</p>
+                </div>
+
+                <div class="form-group">
+                  <label for="verifyEmailInput">Email Address</label>
+                  <div class="auth-input-wrap">
+                    <svg class="auth-input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+                    <input type="email" id="verifyEmailInput" class="text-input auth-input-padded" placeholder="you@example.com" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="verifyOtpInput">6-Digit OTP Code</label>
+                  <input type="hidden" id="verifyOtpInput" value="" />
+                  <div class="otp-digit-grid" data-otp-target="verifyOtpInput" data-otp-submit="submitVerifyEmailOtp">
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" autocomplete="one-time-code" aria-label="OTP digit 1" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="OTP digit 2" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="OTP digit 3" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="OTP digit 4" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="OTP digit 5" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="OTP digit 6" />
+                  </div>
+                </div>
+
+                <div id="verifyError" class="auth-alert" style="display:none;"></div>
+
+                <button class="primary-btn auth-submit-btn auth-cta-btn" id="verifySubmitBtn" onclick="submitVerifyEmailOtp()">Verify Email</button>
+
+                <div class="auth-otp-footer-actions">
+                  <button type="button" class="ghost-btn" onclick="resendEmailOtp()">Resend OTP</button>
+                  <button type="button" class="ghost-btn" onclick="navigate('login')">Back to Sign In</button>
+                </div>
+              </div>
             </div>
           </div>
         </section>

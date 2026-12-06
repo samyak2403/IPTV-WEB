@@ -18,15 +18,21 @@ async function copyCurrentStreamUrl() {
   }
 }
 
-function openGlobalSearch() {
-  document.getElementById("globalSearchModal").style.display = "flex";
+function openGlobalSearch(initialQuery = "") {
+  if (state.currentTab !== "search") navigate("search", true);
   const inp = document.getElementById("globalSearchInput");
-  inp.value = "";
-  setTimeout(() => inp.focus(), 50);
+  if (inp) {
+    if (typeof initialQuery === "string" && initialQuery.trim()) {
+      inp.value = initialQuery.trim();
+      runGlobalSearch(true);
+    } else {
+      setTimeout(() => inp.focus(), 50);
+    }
+  }
 }
 
 function closeGlobalSearch() {
-  document.getElementById("globalSearchModal").style.display = "none";
+  if (state.currentTab === "search") navigate(state.previousTab || "home", true);
 }
 
 let globalSearchTimer = null;
@@ -47,44 +53,64 @@ function runGlobalSearch(immediate = false) {
       const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
       if (seq !== globalSearchSeq) return;
       const blocks = [];
-      (data.movies || []).slice(0, 20).forEach((m) => {
-        const title = cleanText(m.title);
-        const itemObj = { title, image: m.image || "", link: m.link, providerUrl: m.provider_url, scraperValue: m.scraper_value };
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openMovieDetail(${safeJsonAttr(itemObj)})'>
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
-            ${m.image ? `<img referrerpolicy="no-referrer" src="${escapeHtml(m.image)}" alt="" style="width:42px;height:62px;object-fit:cover;border-radius:6px;flex-shrink:0;background:var(--surface-2);" onerror="this.remove()" />` : ""}
-            <div class="row-info">
-              <div class="row-title">${escapeHtml(title)}</div>
-              <div class="row-sub"><span class="badge" style="margin-left:0;">${escapeHtml(m.scraper_name || m.scraper_value || "VOD")}</span></div>
-            </div>
-          </div>
-          <button class="primary-btn">Open</button>
-        </div>`);
-      });
-      (data.channels || []).slice(0, 12).forEach((c) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openPlayer(${safeJsonAttr(c.name)}, ${safeJsonAttr(c.group)}, ${safeJsonAttr([{link: c.url, server: c.source || "Live TV", headers: c.headers || {}}])}, "live")'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(c.name))} <span class="badge">LIVE</span></div><div class="row-sub">${escapeHtml(cleanText(c.group))}</div></div>
-          <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
-        </div>`);
-      });
-      (data.videos || []).forEach((v) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openPlayer(${safeJsonAttr(v.name)}, "My Video", ${safeJsonAttr([{link: v.url, server: "Direct", headers: {}}])}, "video")'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(v.name))} <span class="badge">VIDEO</span></div></div>
-          <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
-        </div>`);
-      });
-      (data.bookmarks || []).forEach((b) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openMovieDetail(${safeJsonAttr({title: b.title, image: b.poster, link: b.meta_link, providerUrl: b.provider_url, scraperValue: b.scraper_value})})'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(b.title))} <span class="badge">BOOKMARK</span></div></div>
-          <button class="ghost-btn">Open</button>
-        </div>`);
-      });
-      (data.history || []).slice(0, 6).forEach((h) => {
-        blocks.push(`<div class="list-row" tabindex="0" onclick='closeGlobalSearch(); openPlayer(${safeJsonAttr(cleanText(h.title))}, ${safeJsonAttr(cleanText(h.subtitle || ""))}, ${safeJsonAttr([{link: h.stream_url, server: "Resume", headers: {}}])}, ${safeJsonAttr(h.media_type || "movie")}, ${safeJsonAttr({startSec: Number(h.position_sec || 0), poster: h.poster || "", provider_url: h.provider_url || "", scraper_value: h.scraper_value || "", meta_link: h.meta_link || ""})})'>
-          <div class="row-info"><div class="row-title">${escapeHtml(cleanText(h.title))} <span class="badge">HISTORY</span></div></div>
-          <button class="ghost-btn">${ICON_PLAY}<span>Resume</span></button>
-        </div>`);
-      });
+      const movies = (data.movies || []).slice(0, 24);
+      if (movies.length) {
+        blocks.push(`<h2 class="sub-heading">Movies &amp; Series (${movies.length})</h2>
+          <div class="poster-grid poster-grid-portal">${movies
+            .map((m, idx) =>
+              renderPosterCard(
+                { title: m.title, image: m.image, link: m.link },
+                m.provider_url,
+                m.scraper_value,
+                { categoryTitle: m.scraper_name || m.scraper_value || "", sourceView: "search", index: idx }
+              )
+            )
+            .join("")}</div>`);
+      }
+      const channels = (data.channels || []).slice(0, 12);
+      if (channels.length) {
+        blocks.push(`<h2 class="sub-heading">Live TV Channels (${channels.length})</h2>
+          <div class="stack-list">${channels
+            .map((c) => `<div class="list-row" tabindex="0" onclick='openPlayer(${safeJsonAttr(c.name)}, ${safeJsonAttr(c.group)}, ${safeJsonAttr([{link: c.url, server: c.source || "Live TV", headers: c.headers || {}}])}, "live")'>
+              <div class="row-info"><div class="row-title">${escapeHtml(cleanText(c.name))} <span class="badge">LIVE</span></div><div class="row-sub">${escapeHtml(cleanText(c.group))}</div></div>
+              <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
+            </div>`)
+            .join("")}</div>`);
+      }
+      const videos = data.videos || [];
+      if (videos.length) {
+        blocks.push(`<h2 class="sub-heading">My Videos (${videos.length})</h2>
+          <div class="stack-list">${videos
+            .map((v) => `<div class="list-row" tabindex="0" onclick='openPlayer(${safeJsonAttr(v.name)}, "My Video", ${safeJsonAttr([{link: v.url, server: "Direct", headers: {}}])}, "video")'>
+              <div class="row-info"><div class="row-title">${escapeHtml(cleanText(v.name))} <span class="badge">VIDEO</span></div></div>
+              <button class="primary-btn">${ICON_PLAY}<span>Play</span></button>
+            </div>`)
+            .join("")}</div>`);
+      }
+      const bookmarks = data.bookmarks || [];
+      if (bookmarks.length) {
+        blocks.push(`<h2 class="sub-heading">Saved Bookmarks (${bookmarks.length})</h2>
+          <div class="poster-grid poster-grid-portal">${bookmarks
+            .map((b, idx) =>
+              renderPosterCard(
+                { title: b.title, image: b.poster, link: b.meta_link },
+                b.provider_url,
+                b.scraper_value,
+                { categoryTitle: "", sourceView: "bookmarks", index: idx }
+              )
+            )
+            .join("")}</div>`);
+      }
+      const historyItems = (data.history || []).slice(0, 6);
+      if (historyItems.length) {
+        blocks.push(`<h2 class="sub-heading">Watch History (${historyItems.length})</h2>
+          <div class="stack-list">${historyItems
+            .map((h) => `<div class="list-row" tabindex="0" onclick='openPlayer(${safeJsonAttr(cleanText(h.title))}, ${safeJsonAttr(cleanText(h.subtitle || ""))}, ${safeJsonAttr([{link: h.stream_url, server: "Resume", headers: {}}])}, ${safeJsonAttr(h.media_type || "movie")}, ${safeJsonAttr({startSec: Number(h.position_sec || 0), poster: h.poster || "", provider_url: h.provider_url || "", scraper_value: h.scraper_value || "", meta_link: h.meta_link || ""})})'>
+              <div class="row-info"><div class="row-title">${escapeHtml(cleanText(h.title))} <span class="badge">HISTORY</span></div></div>
+              <button class="ghost-btn">${ICON_PLAY}<span>Resume</span></button>
+            </div>`)
+            .join("")}</div>`);
+      }
       out.innerHTML = blocks.length ? blocks.join("") : `<div class="empty-state">No matches found for "${escapeHtml(q)}".</div>`;
     } catch (err) {
       if (seq !== globalSearchSeq) return;
@@ -98,7 +124,7 @@ document.addEventListener("keydown", (e) => {
   const tag = document.activeElement?.tagName;
   if (tag && ["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
   const playerOpen = document.getElementById("playerModal").style.display !== "none";
-  if (e.key === "Escape" && document.getElementById("globalSearchModal").style.display !== "none") {
+  if (e.key === "Escape" && state.currentTab === "search") {
     closeGlobalSearch();
     return;
   }
@@ -422,7 +448,7 @@ async function submitRegister() {
     state.pendingVerifyEmail = res.email || email;
     document.getElementById("verifyEmailInput").value = state.pendingVerifyEmail;
     document.getElementById("verifyEmailDisplay").textContent = state.pendingVerifyEmail;
-    document.getElementById("verifyOtpInput").value = "";
+    clearOtpDigitGrid("verifyOtpInput");
     _setAuthAlert(
       "verifyError",
       res.otp_delivered
@@ -549,8 +575,8 @@ async function initAdminPage() {
     loadAdminDashboard();
   } else {
     content.style.display = "none";
-    gate.style.display = "block";
-    document.getElementById("adminOtpInput").value = "";
+    gate.style.display = "grid";
+    clearOtpDigitGrid("adminOtpInput");
     await requestAdminOtp(false);
   }
 }
@@ -652,7 +678,7 @@ async function loadAdminUsers() {
           <div class="row-actions">
             ${!u.is_verified ? `<button class="ghost-btn" onclick="adminUpdateUser(${u.id}, {is_verified: true})">Verify</button>` : ""}
             <button class="ghost-btn" onclick="adminUpdateUser(${u.id}, {is_active: ${u.is_active ? "false" : "true"}})">${u.is_active ? "Suspend" : "Activate"}</button>
-            <button class="danger-btn" onclick="adminDeleteUser(${u.id}, ${safeJsonAttr(u.email)})">Delete</button>
+            <button class="danger-btn" onclick='adminDeleteUser(${u.id}, ${safeJsonAttr(u.email)})'>Delete</button>
           </div>
         </td>
       </tr>`)
@@ -676,8 +702,8 @@ async function adminDeleteUser(id, email) {
   if (!confirm(`Delete user ${email}?`)) return;
   try {
     await api(`/api/admin/users/${id}`, { method: "DELETE" });
-    showToast("User deleted");
-    loadAdminUsers();
+    showToast(`Deleted user ${email}`);
+    loadAdminDashboard();
   } catch (err) {
     showToast(err.message);
   }
@@ -948,3 +974,102 @@ window.addEventListener("scroll", () => {
   const pct = docH > 0 ? Math.min(100, Math.max(0, (window.scrollY / docH) * 100)) : 0;
   bar.style.width = `${pct}%`;
 }, { passive: true });
+
+
+// ── v2.5.6 Full-Page Auth & 6-Box Interactive OTP Helpers ───────────────────
+function togglePasswordVisibility(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const showing = inp.type === "text";
+  inp.type = showing ? "password" : "text";
+  if (btn) btn.classList.toggle("is-visible", !showing);
+}
+
+function clearOtpDigitGrid(targetId) {
+  const hidden = document.getElementById(targetId);
+  if (hidden) hidden.value = "";
+  const grid = document.querySelector(`.otp-digit-grid[data-otp-target="${targetId}"]`);
+  if (!grid) return;
+  const boxes = Array.from(grid.querySelectorAll(".otp-digit-box"));
+  boxes.forEach((b) => {
+    b.value = "";
+    b.classList.remove("is-filled");
+  });
+  if (boxes[0]) setTimeout(() => boxes[0].focus(), 60);
+}
+
+function initOtpDigitGrids() {
+  document.querySelectorAll(".otp-digit-grid").forEach((grid) => {
+    if (grid.dataset.otpBound === "1") return;
+    grid.dataset.otpBound = "1";
+    const targetId = grid.dataset.otpTarget;
+    const submitFnName = grid.dataset.otpSubmit;
+    const boxes = Array.from(grid.querySelectorAll(".otp-digit-box"));
+
+    const syncHidden = () => {
+      const code = boxes.map((b) => (b.value || "").replace(/\D/g, "").slice(0, 1)).join("");
+      const hidden = document.getElementById(targetId);
+      if (hidden) hidden.value = code;
+      boxes.forEach((b) => b.classList.toggle("is-filled", Boolean(b.value)));
+      return code;
+    };
+
+    boxes.forEach((box, idx) => {
+      box.addEventListener("input", (e) => {
+        const digits = (e.target.value || "").replace(/\D/g, "");
+        if (digits.length > 1) {
+          digits.slice(0, boxes.length).split("").forEach((ch, j) => {
+            if (boxes[j]) boxes[j].value = ch;
+          });
+          syncHidden();
+          const next = boxes[Math.min(digits.length, boxes.length - 1)];
+          if (next) next.focus();
+          return;
+        }
+        e.target.value = digits.slice(0, 1);
+        syncHidden();
+        if (e.target.value && boxes[idx + 1]) {
+          boxes[idx + 1].focus();
+        }
+      });
+
+      box.addEventListener("keydown", (e) => {
+        if (e.key === "Backspace" && !box.value && boxes[idx - 1]) {
+          boxes[idx - 1].value = "";
+          boxes[idx - 1].focus();
+          syncHidden();
+        } else if (e.key === "ArrowLeft" && boxes[idx - 1]) {
+          e.preventDefault();
+          boxes[idx - 1].focus();
+        } else if (e.key === "ArrowRight" && boxes[idx + 1]) {
+          e.preventDefault();
+          boxes[idx + 1].focus();
+        } else if (e.key === "Enter") {
+          syncHidden();
+          if (submitFnName && typeof window[submitFnName] === "function") {
+            window[submitFnName]();
+          }
+        }
+      });
+
+      box.addEventListener("paste", (e) => {
+        const pasted = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+        const digits = pasted.replace(/\D/g, "").slice(0, boxes.length);
+        if (!digits) return;
+        e.preventDefault();
+        digits.split("").forEach((ch, j) => {
+          if (boxes[j]) boxes[j].value = ch;
+        });
+        syncHidden();
+        const focusIdx = Math.min(digits.length, boxes.length - 1);
+        if (boxes[focusIdx]) boxes[focusIdx].focus();
+      });
+    });
+  });
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initOtpDigitGrids);
+} else {
+  initOtpDigitGrids();
+}

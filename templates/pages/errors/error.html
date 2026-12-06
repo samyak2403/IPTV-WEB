@@ -21,73 +21,73 @@
   <style>
     :root {
       --bg: #070a12;
-      --surface: rgba(16, 22, 36, 0.78);
-      --surface-strong: rgba(20, 28, 46, 0.92);
+      --surface: rgba(14, 20, 34, 0.72);
+      --surface-strong: rgba(20, 28, 46, 0.9);
       --text: #f1f5f9;
       --muted: #94a3b8;
-      --border: rgba(255, 255, 255, 0.11);
+      --border: rgba(255, 255, 255, 0.1);
       --pill-bg: rgba(255, 255, 255, 0.06);
-      --grid-line: rgba(255, 255, 255, 0.035);
+      --grid-line: rgba(255, 255, 255, 0.038);
       --err-a: #6366f1;
       --err-b: #a855f7;
       --err-c: #14b8a6;
-      --err-glow: rgba(99, 102, 241, 0.34);
+      --err-glow: rgba(99, 102, 241, 0.35);
     }
 
     html[data-theme="amoled"] {
       --bg: #000000;
-      --surface: rgba(12, 12, 16, 0.84);
+      --surface: rgba(10, 10, 14, 0.8);
       --surface-strong: rgba(18, 18, 24, 0.94);
       --border: rgba(255, 255, 255, 0.12);
     }
 
     html[data-theme="light"] {
       --bg: #f1f5f9;
-      --surface: rgba(255, 255, 255, 0.86);
+      --surface: rgba(255, 255, 255, 0.78);
       --surface-strong: rgba(255, 255, 255, 0.96);
       --text: #0f172a;
       --muted: #475569;
       --border: rgba(15, 23, 42, 0.1);
-      --pill-bg: rgba(15, 23, 42, 0.05);
-      --grid-line: rgba(15, 23, 42, 0.045);
+      --pill-bg: rgba(15, 23, 42, 0.055);
+      --grid-line: rgba(15, 23, 42, 0.05);
     }
 
-    /* Per-error distinct color themes */
+    /* Per-status distinct color themes */
     body.err-theme-indigo {
       --err-a: #6366f1;
       --err-b: #a855f7;
       --err-c: #14b8a6;
-      --err-glow: rgba(99, 102, 241, 0.34);
+      --err-glow: rgba(99, 102, 241, 0.36);
     }
     body.err-theme-rose {
       --err-a: #f43f5e;
       --err-b: #8b5cf6;
       --err-c: #f59e0b;
-      --err-glow: rgba(244, 63, 94, 0.32);
+      --err-glow: rgba(244, 63, 94, 0.34);
     }
     body.err-theme-cyan {
       --err-a: #06b6d4;
       --err-b: #6366f1;
       --err-c: #10b981;
-      --err-glow: rgba(6, 182, 212, 0.32);
+      --err-glow: rgba(6, 182, 212, 0.34);
     }
     body.err-theme-crimson {
       --err-a: #ef4444;
       --err-b: #f97316;
       --err-c: #a855f7;
-      --err-glow: rgba(239, 68, 68, 0.34);
+      --err-glow: rgba(239, 68, 68, 0.36);
     }
     body.err-theme-amber {
       --err-a: #f59e0b;
       --err-b: #ec4899;
       --err-c: #0ea5e9;
-      --err-glow: rgba(245, 158, 11, 0.3);
+      --err-glow: rgba(245, 158, 11, 0.32);
     }
     body.err-theme-teal {
       --err-a: #14b8a6;
       --err-b: #3b82f6;
       --err-c: #f59e0b;
-      --err-glow: rgba(20, 184, 166, 0.32);
+      --err-glow: rgba(20, 184, 166, 0.34);
     }
 
     * {
@@ -96,21 +96,22 @@
       padding: 0;
     }
 
-    body {
+    html, body {
       min-height: 100vh;
+      width: 100%;
+    }
+
+    body {
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 16px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
       position: relative;
       overflow-x: hidden;
     }
 
-    /* Animated Aurora + Subtle Grid Backdrop */
+    /* Full-Page Animated Aurora + Cinema Grid */
     .err-backdrop {
       position: fixed;
       inset: 0;
@@ -119,282 +120,226 @@
       overflow: hidden;
     }
 
+    .err-top-accent {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--err-a), var(--err-b), var(--err-c));
+      z-index: 10;
+    }
+
     .err-grid {
       position: absolute;
       inset: 0;
       background-image:
         linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
         linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-      background-size: 44px 44px;
-      mask-image: radial-gradient(circle at 50% 45%, #000 28%, transparent 78%);
-      -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 28%, transparent 78%);
+      background-size: 52px 52px;
+      mask-image: radial-gradient(ellipse 85% 80% at 50% 48%, #000 35%, transparent 92%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 80% at 50% 48%, #000 35%, transparent 92%);
     }
 
     .err-orb {
       position: absolute;
       border-radius: 999px;
-      filter: blur(80px);
+      filter: blur(110px);
       opacity: 0.42;
-      animation: orbFloat 12s ease-in-out infinite alternate;
+      animation: orbFloat 14s ease-in-out infinite alternate;
     }
     html[data-theme="light"] .err-orb {
       opacity: 0.24;
     }
 
     .err-orb-1 {
-      width: 420px;
-      height: 420px;
+      width: 540px;
+      height: 540px;
       background: var(--err-a);
-      top: -110px;
-      left: -80px;
+      top: -160px;
+      left: -120px;
     }
     .err-orb-2 {
-      width: 380px;
-      height: 380px;
+      width: 520px;
+      height: 520px;
       background: var(--err-b);
-      bottom: -120px;
-      right: -70px;
-      animation-delay: -4s;
+      bottom: -180px;
+      right: -120px;
+      animation-delay: -5s;
     }
     .err-orb-3 {
-      width: 280px;
-      height: 280px;
+      width: 380px;
+      height: 380px;
       background: var(--err-c);
-      top: 46%;
-      left: 55%;
-      transform: translate(-50%, -50%);
-      opacity: 0.22;
-      animation-delay: -7s;
+      top: 42%;
+      left: 56%;
+      opacity: 0.24;
+      animation-delay: -9s;
     }
 
     @keyframes orbFloat {
       0% { transform: translate3d(0, 0, 0) scale(1); }
-      50% { transform: translate3d(26px, -22px, 0) scale(1.07); }
-      100% { transform: translate3d(-18px, 18px, 0) scale(0.96); }
+      50% { transform: translate3d(34px, -26px, 0) scale(1.08); }
+      100% { transform: translate3d(-24px, 24px, 0) scale(0.95); }
     }
 
-    /* Brand Bar */
-    .err-brand {
+    /* Full-Width Header Bar */
+    .err-header {
       position: relative;
       z-index: 2;
+      width: 100%;
+      padding: 20px clamp(20px, 5vw, 64px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    .err-brand {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 11px;
       text-decoration: none;
       color: var(--text);
-      margin-bottom: 22px;
-      padding: 8px 16px;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      font-weight: 700;
-      font-size: 0.92rem;
-      letter-spacing: -0.01em;
-      transition: transform 0.18s ease, border-color 0.18s ease;
-    }
-    .err-brand:hover {
-      transform: translateY(-1px);
-      border-color: var(--err-a);
+      font-weight: 800;
+      font-size: 1rem;
+      letter-spacing: -0.02em;
     }
     .err-brand-logo {
-      width: 24px;
-      height: 24px;
-      border-radius: 7px;
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
       background: linear-gradient(135deg, #00897b, #14b8a6);
       display: grid;
       place-items: center;
       flex-shrink: 0;
     }
 
-    /* Main Glass Card */
-    .err-card {
-      position: relative;
-      z-index: 2;
-      width: 100%;
-      max-width: 620px;
-      border-radius: 28px;
-      padding: 40px 34px 32px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      box-shadow:
-        0 28px 70px rgba(0, 0, 0, 0.42),
-        0 0 0 1px rgba(255, 255, 255, 0.04) inset;
-      text-align: center;
-      overflow: hidden;
-      animation: cardEnter 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-    html[data-theme="light"] .err-card {
-      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.1);
-    }
-
-    .err-card::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, var(--err-a), var(--err-b), var(--err-c));
-    }
-
-    @keyframes cardEnter {
-      from {
-        opacity: 0;
-        transform: translateY(18px) scale(0.985);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
-    }
-
-    /* Animated Icon Halo */
-    .err-visual {
-      position: relative;
-      width: 96px;
-      height: 96px;
-      margin: 0 auto 18px;
-      display: grid;
-      place-items: center;
-    }
-
-    .err-ring {
-      position: absolute;
-      inset: 0;
-      border-radius: 999px;
-      border: 1.5px solid var(--err-a);
-      opacity: 0.35;
-      animation: ringPulse 2.8s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
-    }
-    .err-ring-2 {
-      animation-delay: 1.4s;
-      border-color: var(--err-b);
-    }
-
-    @keyframes ringPulse {
-      0% { transform: scale(0.76); opacity: 0.55; }
-      100% { transform: scale(1.42); opacity: 0; }
-    }
-
-    .err-icon-box {
-      position: relative;
-      z-index: 2;
-      width: 72px;
-      height: 72px;
-      border-radius: 22px;
-      background: linear-gradient(135deg, var(--err-a), var(--err-b));
-      color: #ffffff;
-      display: grid;
-      place-items: center;
-      box-shadow: 0 14px 32px var(--err-glow);
-      animation: iconFloat 4.2s ease-in-out infinite;
-    }
-
-    @keyframes iconFloat {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-5px); }
-    }
-
-    /* Badge & Status Code */
-    .err-badge {
+    .err-header-pill {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 5px 13px;
+      gap: 8px;
+      padding: 6px 14px;
       border-radius: 999px;
       background: var(--pill-bg);
       border: 1px solid var(--border);
-      font-size: 0.76rem;
+      font-size: 0.78rem;
       font-weight: 700;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
       color: var(--muted);
-      margin-bottom: 10px;
     }
     .err-badge-dot {
-      width: 7px;
-      height: 7px;
+      width: 8px;
+      height: 8px;
       border-radius: 999px;
       background: var(--err-a);
-      box-shadow: 0 0 10px var(--err-a);
+      box-shadow: 0 0 12px var(--err-a);
+    }
+
+    /* Full-Page Split Main Content */
+    .err-main {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: clamp(32px, 6vh, 72px) clamp(20px, 5vw, 64px);
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      align-items: center;
+      gap: clamp(32px, 5vw, 80px);
+      animation: pageEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes pageEnter {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .err-copy {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
     }
 
     .err-code {
-      font-size: clamp(4.2rem, 12vw, 6.2rem);
+      font-size: clamp(5.5rem, 15vw, 10.5rem);
       font-weight: 800;
-      line-height: 0.96;
-      letter-spacing: -0.05em;
+      line-height: 0.9;
+      letter-spacing: -0.06em;
       background: linear-gradient(135deg, var(--err-a) 0%, var(--err-b) 52%, var(--err-c) 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      margin-bottom: 12px;
+      margin-bottom: 18px;
       user-select: none;
     }
 
     .err-title {
-      font-size: clamp(1.35rem, 3.2vw, 1.75rem);
+      font-size: clamp(1.75rem, 3.6vw, 2.75rem);
       font-weight: 800;
-      letter-spacing: -0.02em;
-      margin-bottom: 10px;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+      margin-bottom: 16px;
     }
 
     .err-message {
       color: var(--muted);
-      font-size: 0.96rem;
-      line-height: 1.62;
-      max-width: 470px;
-      margin: 0 auto 14px;
+      font-size: clamp(1rem, 1.3vw, 1.12rem);
+      line-height: 1.68;
+      max-width: 580px;
+      margin-bottom: 10px;
     }
 
     .err-hint {
-      font-size: 0.84rem;
+      font-size: 0.92rem;
       color: var(--muted);
       opacity: 0.88;
-      margin-bottom: 18px;
+      max-width: 560px;
+      margin-bottom: 24px;
     }
 
     .err-path-pill {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
       max-width: 100%;
-      padding: 6px 13px;
-      border-radius: 10px;
-      background: var(--pill-bg);
+      padding: 9px 16px;
+      border-radius: 12px;
+      background: var(--surface);
       border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.78rem;
-      color: var(--muted);
-      margin-bottom: 26px;
+      font-size: 0.84rem;
+      color: var(--text);
+      margin-bottom: 30px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    /* Action Buttons */
     .err-actions {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 12px;
+      gap: 14px;
       flex-wrap: wrap;
-      margin-bottom: 26px;
     }
 
     .err-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      padding: 12px 22px;
+      gap: 9px;
+      padding: 14px 26px;
       border-radius: 14px;
       font-family: inherit;
-      font-size: 0.92rem;
+      font-size: 0.96rem;
       font-weight: 700;
       text-decoration: none;
       cursor: pointer;
@@ -405,17 +350,18 @@
     .err-btn-primary {
       background: linear-gradient(135deg, var(--err-a), var(--err-b));
       color: #ffffff;
-      box-shadow: 0 10px 26px var(--err-glow);
+      box-shadow: 0 12px 30px var(--err-glow);
     }
     .err-btn-primary:hover {
       transform: translateY(-2px);
-      box-shadow: 0 14px 32px var(--err-glow);
+      box-shadow: 0 18px 36px var(--err-glow);
     }
 
     .err-btn-secondary {
-      background: var(--pill-bg);
+      background: var(--surface);
       color: var(--text);
       border-color: var(--border);
+      backdrop-filter: blur(12px);
     }
     .err-btn-secondary:hover {
       transform: translateY(-2px);
@@ -423,21 +369,133 @@
       background: var(--surface-strong);
     }
 
-    /* Footer Quick Links */
+    /* Right Holographic Signal Stage */
+    .err-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(28px, 4vw, 48px);
+      border-radius: 32px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.34);
+      overflow: hidden;
+    }
+    html[data-theme="light"] .err-stage {
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.08);
+    }
+
+    .err-visual {
+      position: relative;
+      width: 210px;
+      height: 210px;
+      margin-bottom: 28px;
+      display: grid;
+      place-items: center;
+    }
+
+    .err-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      border: 1.5px solid var(--err-a);
+      opacity: 0.35;
+      animation: ringPulse 3.2s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+    }
+    .err-ring-2 {
+      animation-delay: 1.1s;
+      border-color: var(--err-b);
+    }
+    .err-ring-3 {
+      animation-delay: 2.2s;
+      border-color: var(--err-c);
+    }
+
+    @keyframes ringPulse {
+      0% { transform: scale(0.62); opacity: 0.6; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+
+    .err-icon-box {
+      position: relative;
+      z-index: 2;
+      width: 112px;
+      height: 112px;
+      border-radius: 30px;
+      background: linear-gradient(135deg, var(--err-a), var(--err-b));
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 20px 44px var(--err-glow);
+      animation: iconFloat 4.2s ease-in-out infinite;
+    }
+
+    @keyframes iconFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+
+    .err-telemetry {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .err-stat {
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+    .err-stat-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .err-stat-val {
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Full-Width Footer Bar */
+    .err-footer {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      padding: 18px clamp(20px, 5vw, 64px);
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
     .err-links {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 6px 16px;
+      gap: 8px 22px;
       flex-wrap: wrap;
-      padding-top: 20px;
-      border-top: 1px solid var(--border);
     }
-
     .err-links a {
       color: var(--muted);
       text-decoration: none;
-      font-size: 0.82rem;
+      font-size: 0.86rem;
       font-weight: 600;
       transition: color 0.16s ease;
     }
@@ -445,27 +503,53 @@
       color: var(--text);
     }
 
-    @media (max-width: 520px) {
-      .err-card {
-        padding: 32px 20px 24px;
-        border-radius: 22px;
+    .err-foot-note {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    @media (max-width: 900px) {
+      .err-main {
+        grid-template-columns: 1fr;
+        text-align: center;
+      }
+      .err-copy {
+        align-items: center;
+        text-align: center;
       }
       .err-actions {
-        flex-direction: column;
+        justify-content: center;
+        width: 100%;
       }
+      .err-visual {
+        width: 164px;
+        height: 164px;
+      }
+      .err-icon-box {
+        width: 88px;
+        height: 88px;
+        border-radius: 24px;
+      }
+    }
+
+    @media (max-width: 520px) {
       .err-btn {
         width: 100%;
+      }
+      .err-telemetry {
+        grid-template-columns: 1fr;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .err-orb, .err-ring, .err-icon-box, .err-card {
+      .err-orb, .err-ring, .err-icon-box, .err-main {
         animation: none !important;
       }
     }
   </style>
 </head>
 <body class="err-theme-{{ err.theme }}">
+  <div class="err-top-accent" aria-hidden="true"></div>
   <div class="err-backdrop" aria-hidden="true">
     <div class="err-grid"></div>
     <div class="err-orb err-orb-1"></div>
@@ -473,127 +557,156 @@
     <div class="err-orb err-orb-3"></div>
   </div>
 
-  <a class="err-brand" href="/">
-    <span class="err-brand-logo" aria-hidden="true">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="#ffffff">
-        <polygon points="6,4 20,12 6,20"></polygon>
-      </svg>
-    </span>
-    <span>IPTVMine Pro</span>
-  </a>
+  <header class="err-header">
+    <a class="err-brand" href="/">
+      <span class="err-brand-logo" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="#ffffff">
+          <polygon points="6,4 20,12 6,20"></polygon>
+        </svg>
+      </span>
+      <span>IPTVMine Pro</span>
+    </a>
+    <div class="err-header-pill">
+      <span class="err-badge-dot" aria-hidden="true"></span>
+      <span>HTTP {{ err.code }} · {{ err.badge }}</span>
+    </div>
+  </header>
 
-  <main class="err-card" role="main">
-    <div class="err-visual" aria-hidden="true">
-      <div class="err-ring"></div>
-      <div class="err-ring err-ring-2"></div>
-      <div class="err-icon-box">
-        {% if err.icon == "signal" %}
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M2 2l20 20"></path>
-          <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
-          <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
-          <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
-          <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
-          <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
-          <line x1="12" y1="20" x2="12.01" y2="20"></line>
+  <main class="err-main" role="main">
+    <div class="err-copy">
+      <div class="err-code">{{ err.code }}</div>
+      <h1 class="err-title">{{ err.title }}</h1>
+      <p class="err-message">{{ err.message }}</p>
+      <p class="err-hint">{{ err.hint }}</p>
+
+      <div class="err-path-pill" title="{{ request_path }}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
         </svg>
-        {% elif err.icon == "shield" %}
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-          <rect x="9" y="11" width="6" height="5" rx="1"></rect>
-          <path d="M10 11V9a2 2 0 1 1 4 0v2"></path>
-        </svg>
-        {% elif err.icon == "key" %}
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="7.5" cy="15.5" r="4.5"></circle>
-          <path d="M21 2l-9.6 9.6"></path>
-          <path d="M15.5 7.5l3 3L22 7l-3-3"></path>
-        </svg>
-        {% elif err.icon == "clock" %}
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        {% elif err.icon == "alert" %}
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-          <line x1="12" y1="9" x2="12" y2="13"></line>
-          <line x1="12" y1="17" x2="12.01" y2="17"></line>
-        </svg>
+        <span>{{ request_path }}</span>
+      </div>
+
+      <div class="err-actions">
+        {% if err.primary_href == "reload" %}
+        <button type="button" class="err-btn err-btn-primary" onclick="window.location.reload()">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span>{{ err.primary_label }}</span>
+        </button>
         {% else %}
-        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
-          <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
-          <line x1="6" y1="6" x2="6.01" y2="6"></line>
-          <line x1="6" y1="18" x2="6.01" y2="18"></line>
-        </svg>
+        <a class="err-btn err-btn-primary" href="{{ err.primary_href }}">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+            <polyline points="9 22 9 12 15 12 15 22"></polyline>
+          </svg>
+          <span>{{ err.primary_label }}</span>
+        </a>
+        {% endif %}
+
+        {% if err.secondary_action == "back" %}
+        <button type="button" class="err-btn err-btn-secondary" onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = '/'; }">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+          <span>{{ err.secondary_label }}</span>
+        </button>
+        {% elif err.secondary_action == "login" %}
+        <a class="err-btn err-btn-secondary" href="/login">
+          <span>{{ err.secondary_label }}</span>
+        </a>
+        {% else %}
+        <a class="err-btn err-btn-secondary" href="/">
+          <span>{{ err.secondary_label }}</span>
+        </a>
         {% endif %}
       </div>
     </div>
 
-    <div class="err-badge">
-      <span class="err-badge-dot" aria-hidden="true"></span>
-      <span>{{ err.badge }}</span>
-    </div>
+    <aside class="err-stage" aria-label="Status details">
+      <div class="err-visual" aria-hidden="true">
+        <div class="err-ring"></div>
+        <div class="err-ring err-ring-2"></div>
+        <div class="err-ring err-ring-3"></div>
+        <div class="err-icon-box">
+          {% if err.icon == "signal" %}
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 2l20 20"></path>
+            <path d="M8.5 16.5a5 5 0 0 1 7 0"></path>
+            <path d="M2 8.82a15 15 0 0 1 4.17-2.65"></path>
+            <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.76"></path>
+            <path d="M16.85 11.25a10 10 0 0 1 2.22 1.68"></path>
+            <path d="M5 13a10 10 0 0 1 5.24-2.76"></path>
+            <line x1="12" y1="20" x2="12.01" y2="20"></line>
+          </svg>
+          {% elif err.icon == "shield" %}
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <rect x="9" y="11" width="6" height="5" rx="1"></rect>
+            <path d="M10 11V9a2 2 0 1 1 4 0v2"></path>
+          </svg>
+          {% elif err.icon == "key" %}
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="7.5" cy="15.5" r="4.5"></circle>
+            <path d="M21 2l-9.6 9.6"></path>
+            <path d="M15.5 7.5l3 3L22 7l-3-3"></path>
+          </svg>
+          {% elif err.icon == "clock" %}
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          {% elif err.icon == "alert" %}
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          {% else %}
+          <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+            <line x1="6" y1="6" x2="6.01" y2="6"></line>
+            <line x1="6" y1="18" x2="6.01" y2="18"></line>
+          </svg>
+          {% endif %}
+        </div>
+      </div>
 
-    <div class="err-code">{{ err.code }}</div>
-    <h1 class="err-title">{{ err.title }}</h1>
-    <p class="err-message">{{ err.message }}</p>
-    <p class="err-hint">{{ err.hint }}</p>
+      <div class="err-telemetry">
+        <div class="err-stat">
+          <div class="err-stat-label">Status Code</div>
+          <div class="err-stat-val">HTTP {{ err.code }}</div>
+        </div>
+        <div class="err-stat">
+          <div class="err-stat-label">Category</div>
+          <div class="err-stat-val">{{ err.badge }}</div>
+        </div>
+        <div class="err-stat">
+          <div class="err-stat-label">Service</div>
+          <div class="err-stat-val">IPTVMine Pro Web</div>
+        </div>
+        <div class="err-stat">
+          <div class="err-stat-label">Recovery</div>
+          <div class="err-stat-val">Ready</div>
+        </div>
+      </div>
+    </aside>
+  </main>
 
-    <div class="err-path-pill" title="{{ request_path }}">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polyline points="4 17 10 11 4 5"></polyline>
-        <line x1="12" y1="19" x2="20" y2="19"></line>
-      </svg>
-      <span>{{ request_path }}</span>
-    </div>
-
-    <div class="err-actions">
-      {% if err.primary_href == "reload" %}
-      <button type="button" class="err-btn err-btn-primary" onclick="window.location.reload()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="23 4 23 10 17 10"></polyline>
-          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-        </svg>
-        <span>{{ err.primary_label }}</span>
-      </button>
-      {% else %}
-      <a class="err-btn err-btn-primary" href="{{ err.primary_href }}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-          <polyline points="9 22 9 12 15 12 15 22"></polyline>
-        </svg>
-        <span>{{ err.primary_label }}</span>
-      </a>
-      {% endif %}
-
-      {% if err.secondary_action == "back" %}
-      <button type="button" class="err-btn err-btn-secondary" onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = '/'; }">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <line x1="19" y1="12" x2="5" y2="12"></line>
-          <polyline points="12 19 5 12 12 5"></polyline>
-        </svg>
-        <span>{{ err.secondary_label }}</span>
-      </button>
-      {% elif err.secondary_action == "login" %}
-      <a class="err-btn err-btn-secondary" href="/login">
-        <span>{{ err.secondary_label }}</span>
-      </a>
-      {% else %}
-      <a class="err-btn err-btn-secondary" href="/">
-        <span>{{ err.secondary_label }}</span>
-      </a>
-      {% endif %}
-    </div>
-
+  <footer class="err-footer">
     <nav class="err-links" aria-label="Quick navigation">
       <a href="/">Home</a>
       <a href="/live">Live TV</a>
       <a href="/movies">Movies</a>
+      <a href="/settings">Settings</a>
       <a href="/terms">Terms</a>
       <a href="/policy">Privacy Policy</a>
     </nav>
-  </main>
+    <div class="err-foot-note">IPTVMine Pro · Full-Page Status Screen</div>
+  </footer>
 </body>
 </html>

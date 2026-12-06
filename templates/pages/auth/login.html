@@ -1,19 +1,84 @@
-        <!-- LOGIN PAGE -->
-        <section class="tab-panel" id="tab-login">
-          <div class="auth-card">
-            <h1>Sign In</h1>
-            <p class="muted">Sign in to sync your account or access administrator tools. All streaming pages remain public.</p>
-            <div class="form-group">
-              <label for="loginEmail">Email Address</label>
-              <input type="email" id="loginEmail" class="text-input" placeholder="you@example.com" autocomplete="email" />
+        <!-- LOGIN PAGE (Full-Page Cinema Auth UI) -->
+        <section class="tab-panel auth-fullpage-panel" id="tab-login">
+          <div class="auth-fullpage auth-theme-login">
+            <div class="auth-stage">
+              <div class="auth-aurora" aria-hidden="true"></div>
+              <div class="auth-stage-grid" aria-hidden="true"></div>
+              <div class="auth-stage-inner">
+                <div class="auth-eyebrow">
+                  <span class="auth-eyebrow-dot"></span>
+                  <span>IPTVMine Pro Account</span>
+                </div>
+                <h1 class="auth-stage-title">Welcome Back to Your Cinema Hub</h1>
+                <p class="auth-stage-sub">Sign in to sync your personal playlists, extensions, watch history, and bookmarks across devices — or unlock Administrator controls.</p>
+                <div class="auth-feature-list">
+                  <div class="auth-feature-item">
+                    <div class="auth-feature-icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>
+                    </div>
+                    <div>
+                      <strong>Private Per-Account Isolation</strong>
+                      <span>Your M3U playlists, favorites, and extensions stay scoped strictly to your account.</span>
+                    </div>
+                  </div>
+                  <div class="auth-feature-item">
+                    <div class="auth-feature-icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                    </div>
+                    <div>
+                      <strong>Instant Resume &amp; Watch History</strong>
+                      <span>Pick up movies, series episodes, and Live TV channels right where you left off.</span>
+                    </div>
+                  </div>
+                  <div class="auth-feature-item">
+                    <div class="auth-feature-icon" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    </div>
+                    <div>
+                      <strong>OTP-Protected Security</strong>
+                      <span>PBKDF2-SHA256 password hashing with 6-digit email OTP verification for sensitive access.</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="form-group">
-              <label for="loginPassword">Password</label>
-              <input type="password" id="loginPassword" class="text-input" placeholder="Enter your password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitLogin()" />
+
+            <div class="auth-form-pane">
+              <div class="auth-form-box">
+                <div class="auth-form-header">
+                  <h2>Sign In</h2>
+                  <p class="muted">Enter your email and password to continue. Public streaming pages stay open anytime.</p>
+                </div>
+
+                <div class="form-group">
+                  <label for="loginEmail">Email Address</label>
+                  <div class="auth-input-wrap">
+                    <svg class="auth-input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+                    <input type="email" id="loginEmail" class="text-input auth-input-padded" placeholder="you@example.com" autocomplete="email" onkeydown="if(event.key==='Enter') document.getElementById('loginPassword').focus()" />
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="loginPassword">Password</label>
+                  <div class="auth-input-wrap">
+                    <svg class="auth-input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                    <input type="password" id="loginPassword" class="text-input auth-input-padded auth-input-with-toggle" placeholder="Enter your password" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitLogin()" />
+                    <button type="button" class="auth-eye-btn" onclick="togglePasswordVisibility('loginPassword', this)" aria-label="Show or hide password">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="loginError" class="auth-alert" style="display:none;"></div>
+
+                <button class="primary-btn auth-submit-btn auth-cta-btn" id="loginSubmitBtn" onclick="submitLogin()">Sign In</button>
+
+                <div class="auth-divider"><span>New to IPTVMine Pro?</span></div>
+
+                <button type="button" class="ghost-btn auth-alt-btn" onclick="navigate('register')">Create a Free Account</button>
+
+                <p class="auth-legal-note muted">By continuing, you agree to our <a href="/terms" onclick="event.preventDefault(); navigate('terms')">Terms of Service</a> &amp; <a href="/policy" onclick="event.preventDefault(); navigate('policy')">Privacy Policy</a>.</p>
+              </div>
             </div>
-            <div id="loginError" class="auth-alert" style="display:none;"></div>
-            <button class="primary-btn auth-submit-btn" id="loginSubmitBtn" onclick="submitLogin()">Sign In</button>
-            <p class="auth-switch muted">Don't have an account? <a href="/register" onclick="event.preventDefault(); navigate('register')">Create one</a></p>
-            <p class="auth-switch muted" style="margin-top:10px;font-size:0.8rem;">By continuing, you agree to our <a href="/terms" onclick="event.preventDefault(); navigate('terms')">Terms of Service</a> &amp; <a href="/policy" onclick="event.preventDefault(); navigate('policy')">Privacy Policy</a>.</p>
           </div>
         </section>

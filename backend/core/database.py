@@ -755,7 +755,28 @@ def update_user_fields(user_id: int, updates: dict) -> dict | None:
 
 
 def delete_user(user_id: int) -> bool:
+    owner_key = f"user:{user_id}"
     with get_db() as conn:
+        row = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            return False
+        email = (row["email"] or "").strip().lower()
+        if email:
+            conn.execute("DELETE FROM otp_codes WHERE email = ?", (email,))
+        for tbl in (
+            "user_providers",
+            "user_extensions",
+            "user_settings",
+            "user_watch_history",
+            "user_bookmarks",
+            "user_channel_favorites",
+            "user_custom_groups",
+            "user_hidden_channels",
+        ):
+            try:
+                conn.execute(f"DELETE FROM {tbl} WHERE owner_key = ?", (owner_key,))
+            except Exception:
+                pass
         cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         return cur.rowcount > 0
 

@@ -1,17 +1,61 @@
-        <!-- ADMIN DASHBOARD PAGE (Protected by Default Admin Email + OTP Gate) -->
+        <!-- ADMIN DASHBOARD PAGE (Protected by Default Admin Email + Full-Page OTP Gate) -->
         <section class="tab-panel" id="tab-admin">
-          <!-- Step 1: Admin OTP Verification Gate -->
-          <div id="adminOtpGate" class="auth-card" style="display:none;">
-            <h1>Admin Security Verification</h1>
-            <p class="muted" id="adminOtpGateDesc">A 6-digit Admin OTP has been sent to the default administrator email.</p>
-            <div class="form-group">
-              <label for="adminOtpInput">6-Digit Admin OTP</label>
-              <input type="text" id="adminOtpInput" class="text-input otp-input" maxlength="6" inputmode="numeric" placeholder="000000" onkeydown="if(event.key==='Enter') submitAdminOtp()" />
+          <!-- Step 1: Full-Page Admin OTP Verification Gate -->
+          <div id="adminOtpGate" class="auth-fullpage auth-theme-admin-otp" style="display:none;">
+            <div class="auth-stage">
+              <div class="auth-aurora" aria-hidden="true"></div>
+              <div class="auth-stage-grid" aria-hidden="true"></div>
+              <div class="auth-stage-inner">
+                <div class="auth-eyebrow">
+                  <span class="auth-eyebrow-dot"></span>
+                  <span>Administrator Security Gate</span>
+                </div>
+                <div class="auth-otp-shield" aria-hidden="true">
+                  <div class="auth-otp-ring"></div>
+                  <div class="auth-otp-ring auth-otp-ring-2"></div>
+                  <div class="auth-otp-core">
+                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><rect x="9" y="11" width="6" height="5" rx="1"></rect><path d="M10 11V9a2 2 0 1 1 4 0v2"></path></svg>
+                  </div>
+                </div>
+                <h1 class="auth-stage-title">Two-Factor Admin Control Access</h1>
+                <p class="auth-stage-sub" id="adminOtpGateDesc">A 6-digit Admin OTP has been dispatched to the default administrator email. Verify below to unlock user management, visitor logs, and audit trails.</p>
+                <div class="auth-otp-meta-pills">
+                  <span class="auth-meta-pill">2-Hour Verified Session</span>
+                  <span class="auth-meta-pill">Full Audit Logged</span>
+                  <span class="auth-meta-pill">Paste-Ready 6 Boxes</span>
+                </div>
+              </div>
             </div>
-            <div id="adminOtpError" class="auth-alert" style="display:none;"></div>
-            <button class="primary-btn auth-submit-btn" id="adminOtpVerifyBtn" onclick="submitAdminOtp()">Verify &amp; Open Admin Dashboard</button>
-            <div class="auth-switch">
-              <button class="ghost-btn" onclick="requestAdminOtp(true)">Resend Admin OTP</button>
+
+            <div class="auth-form-pane">
+              <div class="auth-form-box">
+                <div class="auth-form-header">
+                  <h2>Admin Security Verification</h2>
+                  <p class="muted">Enter or paste the 6-digit Admin OTP code sent to your inbox.</p>
+                </div>
+
+                <div class="form-group">
+                  <label for="adminOtpInput">6-Digit Admin OTP</label>
+                  <input type="hidden" id="adminOtpInput" value="" />
+                  <div class="otp-digit-grid" data-otp-target="adminOtpInput" data-otp-submit="submitAdminOtp">
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" autocomplete="one-time-code" aria-label="Admin OTP digit 1" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="Admin OTP digit 2" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="Admin OTP digit 3" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="Admin OTP digit 4" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="Admin OTP digit 5" />
+                    <input type="text" class="otp-digit-box" maxlength="1" inputmode="numeric" aria-label="Admin OTP digit 6" />
+                  </div>
+                </div>
+
+                <div id="adminOtpError" class="auth-alert" style="display:none;"></div>
+
+                <button class="primary-btn auth-submit-btn auth-cta-btn" id="adminOtpVerifyBtn" onclick="submitAdminOtp()">Verify &amp; Open Admin Dashboard</button>
+
+                <div class="auth-otp-footer-actions">
+                  <button type="button" class="ghost-btn" onclick="requestAdminOtp(true)">Resend Admin OTP</button>
+                  <button type="button" class="ghost-btn" onclick="navigate('home')">Return Home</button>
+                </div>
+              </div>
             </div>
           </div>
 
