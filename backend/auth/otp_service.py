@@ -4,17 +4,10 @@ import requests
 from backend.core import database
 from . import security
 
-# MailsSetu Transactional Email API (https://app.mailssetu.in/api-reference)
-MAILSETU_API_KEY = os.environ.get("MAILSETU_API_KEY", "").strip()
-MAILSETU_FROM_EMAIL = os.environ.get("MAILSETU_FROM_EMAIL", "").strip()
-MAILSETU_API_URL = os.environ.get("MAILSETU_API_URL", "https://api.mailssetu.in/v1/emails").strip()
-
-# Fallback custom OTP webhook (used only if MAILSETU_API_KEY is not configured)
-OTP_SERVICE_BASE = os.environ.get(
-    "OTP_API_URL",
-    "https://equivalent-alisa-spideyofficial777-c749c4c7.apps.mistral.run",
-).strip().rstrip("/")
-OTP_API_ENDPOINT = os.environ.get("OTP_API_ENDPOINT", "").strip()
+# Official MailSetu Email API
+# Docs: https://equivalent-alisa-spideyofficial777-c749c4c7.apps.mistral.run/docs
+DEFAULT_MAILSETU_BASE = "https://equivalent-alisa-spideyofficial777-c749c4c7.apps.mistral.run"
+DEFAULT_MAILSETU_URL = f"{DEFAULT_MAILSETU_BASE}/v1/emails/send"
 
 CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -22,69 +15,104 @@ CHROME_UA = (
 )
 
 
-def _send_via_mailsetu(to_email: str, subject: str, html: str, text: str) -> tuple[bool, str, str]:
-    api_key = os.environ.get("MAILSETU_API_KEY", MAILSETU_API_KEY).strip()
-    from_addr = os.environ.get("MAILSETU_FROM_EMAIL", MAILSETU_FROM_EMAIL).strip()
-    api_url = os.environ.get("MAILSETU_API_URL", MAILSETU_API_URL).strip() or "https://api.mailssetu.in/v1/emails"
+def _resolve_mailsetu_url() -> str:
+    raw = (
+        os.environ.get("MAILSETU_API_URL", "").strip()
+        or os.environ.get("OTP_API_URL", "").strip()
+        or DEFAULT_MAILSETU_URL
+    )
+    cleaned = raw.rstrip("/")
+    if not cleaned:
+        return DEFAULT_MAILSETU_URL
+    if cleaned.endswith("/v1/emails/send"):
+        return cleaned
+    if cleaned.endswith("/v1/emails"):
+        return f"{cleaned}/send"
+    return f"{cleaned}/v1/emails/send"
 
+
+def _build_mailsetu_payload(to_email: str, subject: str, html: str, text: str) -> tuple[dict | None, str]:
+    send_mode = os.environ.get("MAILSETU_SEND_MODE", "").strip().lower()
+    smtp_id_raw = os.environ.get("MAILSETU_SMTP_ID", "").strip()
+    from_addr = os.environ.get("MAILSETU_FROM_EMAIL", "").strip()
+    reply_to = os.environ.get("MAILSETU_REPLY_TO", "").strip()
+
+    # Auto-detect mode if MAILSETU_SEND_MODE is not explicitly set:
+    # use "smtp" when MAILSETU_SMTP_ID is provided, otherwise "platform"
+    if send_mode not in ("smtp", "platform"):
+        send_mode = "smtp" if smtp_id_raw else "platform"
+
+    payload: dict = {
+        "send_mode": send_mode,
+        "to": [to_email],
+        "subject": subject[:998],
+        "html": html,
+        "text": text,
+    }
+
+    if send_mode == "smtp":
+        if not smtp_id_raw:
+            return None, "MAILSETU_SMTP_ID is required when MAILSETU_SEND_MODE=smtp"
+        try:
+            payload["smtp_id"] = int(smtp_id_raw)
+        except ValueError:
+            return None, f"MAILSETU_SMTP_ID must be an integer (got '{smtp_id_raw}')"
+        if not from_addr:
+            return None, "MAILSETU_FROM_EMAIL is required when MAILSETU_SEND_MODE=smtp"
+        payload["from"] = from_addr
+    else:
+        # Platform mode: omit smtp_id; include from only if explicitly configured
+        if from_addr:
+            payload["from"] = from_addr
+
+    if reply_to:
+        payload["reply_to"] = reply_to
+
+    return payload, ""
+
+
+def _send_via_mailsetu(to_email: str, subject: str, html: str, text: str) -> tuple[bool, str, str]:
+    api_key = os.environ.get("MAILSETU_API_KEY", "").strip()
     if not api_key:
         return False, "MAILSETU_API_KEY is not set", ""
-    if not from_addr:
-        return False, "MAILSETU_FROM_EMAIL is not set (must be a verified sender in MailsSetu)", ""
 
-    # 1. Use official MailsSetu Python SDK if installed
-    try:
-        from mailsetu import MailSetu  # type: ignore
-        client = MailSetu(api_key)
-        res = client.emails.send(
-            from_=from_addr,
-            to=[to_email],
-            subject=subject,
-            html=html,
-            text=text,
-        )
-        msg_id = res.get("id", "") if isinstance(res, dict) else getattr(res, "id", "")
-        return True, "", str(msg_id)
-    except ImportError:
-        pass
-    except Exception as sdk_exc:
-        print(f"[MailSetu SDK] fallback to REST API: {sdk_exc}")
+    api_url = _resolve_mailsetu_url()
+    payload, payload_err = _build_mailsetu_payload(to_email, subject, html, text)
+    if payload_err or payload is None:
+        return False, payload_err, ""
 
-    # 2. Direct MailsSetu REST API: POST https://api.mailssetu.in/v1/emails
     try:
         r = requests.post(
             api_url,
-            json={
-                "from": from_addr,
-                "to": [to_email],
-                "subject": subject,
-                "html": html,
-                "text": text,
-            },
+            json=payload,
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
                 "User-Agent": CHROME_UA,
             },
-            timeout=12,
+            timeout=30,
         )
-        if 200 <= r.status_code < 300:
-            data = {}
-            try:
-                data = r.json() or {}
-            except Exception:
-                pass
-            return True, "", str(data.get("id") or "")
-        return False, f"MailSetu HTTP {r.status_code}: {r.text[:180]}", ""
+        data = {}
+        try:
+            data = r.json() or {}
+        except Exception:
+            pass
+
+        if 200 <= r.status_code < 300 and data.get("status") != "failed":
+            msg_id = str(data.get("message_id") or data.get("id") or "")
+            return True, "", msg_id
+
+        err_detail = data.get("error") or data.get("message") or r.text[:220]
+        return False, f"MailSetu HTTP {r.status_code} ({api_url}): {err_detail}", ""
     except Exception as exc:
-        return False, f"MailSetu request failed: {exc}", ""
+        return False, f"MailSetu request failed ({api_url}): {exc}", ""
 
 
 def send_otp_email(email: str, purpose: str = "verify_email", recipient_name: str = "") -> dict:
     """
     Generate a CSPRNG 6-digit OTP, store its SHA-256 hash in SQLite (10-min TTL),
-    and dispatch it via MailsSetu (primary) or custom OTP_API_URL (fallback).
+    and send it via the MailSetu POST /v1/emails/send API.
     """
     code = security.generate_otp_code()
     database.store_otp_code(email, purpose, security.hash_otp(code), ttl_seconds=600)
@@ -114,50 +142,14 @@ def send_otp_email(email: str, purpose: str = "verify_email", recipient_name: st
         f"</div>"
     )
 
-    # Primary: MailsSetu transactional email API
-    if os.environ.get("MAILSETU_API_KEY", MAILSETU_API_KEY).strip():
-        ok, err, msg_id = _send_via_mailsetu(email, subject, body_html, body_text)
-        print(f"[OTP:{purpose}] provider=mailsetu to={email} delivered={ok}" + (f" id={msg_id}" if msg_id else f" err={err}"))
-        return {"delivered": ok, "error": err, "provider": "mailsetu", "message_id": msg_id}
-
-    # Fallback: Custom OTP webhook
-    payload = {
-        "to": email,
-        "email": email,
-        "recipient": email,
-        "subject": subject,
-        "otp": code,
-        "code": code,
-        "purpose": purpose,
-        "message": body_text,
-        "text": body_text,
-        "html": body_html,
+    ok, err, msg_id = _send_via_mailsetu(email, subject, body_html, body_text)
+    print(
+        f"[OTP:{purpose}] provider=mailsetu to={email} delivered={ok}"
+        + (f" id={msg_id}" if msg_id else f" err={err}")
+    )
+    return {
+        "delivered": ok,
+        "error": err,
+        "provider": "mailsetu",
+        "message_id": msg_id,
     }
-    endpoints = [OTP_API_ENDPOINT] if OTP_API_ENDPOINT else [
-        f"{OTP_SERVICE_BASE}/send-otp",
-        f"{OTP_SERVICE_BASE}/api/send-otp",
-        f"{OTP_SERVICE_BASE}/send-email",
-        f"{OTP_SERVICE_BASE}/send",
-        f"{OTP_SERVICE_BASE}/",
-    ]
-    delivered = False
-    last_error = ""
-    for ep in endpoints:
-        if not ep:
-            continue
-        try:
-            r = requests.post(
-                ep,
-                json=payload,
-                headers={"User-Agent": CHROME_UA, "Content-Type": "application/json", "Accept": "application/json"},
-                timeout=10,
-            )
-            if 200 <= r.status_code < 300:
-                delivered = True
-                break
-            last_error = f"HTTP {r.status_code} from {ep}: {r.text[:120]}"
-        except Exception as exc:
-            last_error = str(exc)
-
-    print(f"[OTP:{purpose}] provider=custom to={email} delivered={delivered}" + (f" err={last_error}" if not delivered else ""))
-    return {"delivered": delivered, "error": "" if delivered else last_error, "provider": OTP_SERVICE_BASE}
