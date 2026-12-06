@@ -42,6 +42,11 @@ def page_search():
     return render_template("base.html", initial_tab="search")
 
 
+@bp.route("/person")
+def page_person():
+    return render_template("base.html", initial_tab="person")
+
+
 @bp.route("/login")
 def page_login():
     return render_template("base.html", initial_tab="login")

@@ -1,0 +1,31 @@
+        <!-- PERSON / ACTOR / CREW PROFILE PAGE (/person) -->
+        <section class="tab-panel" id="tab-person">
+          <div class="detail-topbar">
+            <button class="ghost-btn" onclick="goBackFromPerson()">
+              <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+              <span>Back</span>
+            </button>
+          </div>
+
+          <div class="detail-page-card">
+            <div class="detail-hero detail-page-hero">
+              <div class="detail-hero-inner person-hero-inner">
+                <img id="personPhoto" class="detail-poster detail-poster-lg person-photo" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'" />
+                <div class="detail-info">
+                  <h1 id="personName" class="detail-page-title">Loading...</h1>
+                  <div class="detail-badges" id="personBadges"></div>
+                  <p id="personBio" class="detail-synopsis"></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="detail-body">
+              <div class="detail-section-box">
+                <div class="card-head" style="margin-bottom:12px;">
+                  <h3 style="margin:0;">Movies &amp; TV Shows <span class="badge" id="personCreditsCount">0</span></h3>
+                </div>
+                <div id="personCreditsGrid" class="poster-grid poster-grid-portal"></div>
+              </div>
+            </div>
+          </div>
+        </section>

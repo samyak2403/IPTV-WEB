@@ -1144,6 +1144,12 @@ html[data-theme="light"] .top-bar {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  cursor: pointer;
+}
+.person-photo {
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  object-position: center top;
 }
 .cast-photo-wrap {
   position: relative;

@@ -12,6 +12,7 @@ CHROME_UA = (
 
 _imdb_cache: dict[str, tuple[dict, float]] = {}
 _actor_img_cache: dict[str, tuple[str, float]] = {}
+_person_cache: dict[str, tuple[dict, float]] = {}
 IMDB_TTL = 24 * 3600.0
 
 
@@ -190,17 +191,13 @@ def _youtube_scene_stills(video_id: str) -> list[str]:
     ]
 
 
-def _fetch_actor_portrait(name: str) -> str:
+def _lookup_imdb_person(name: str) -> tuple[str, str]:
     clean = str(name or "").strip()
     if len(clean) < 2:
-        return ""
+        return "", ""
     ck = clean.lower()
-    hit = _actor_img_cache.get(ck)
-    if hit and (time.time() - hit[1]) < IMDB_TTL:
-        return hit[0]
     first_ch = re.sub(r"[^a-z0-9]", "", ck)
     prefix = first_ch[0] if first_ch else "a"
-    img_url = ""
     try:
         r = requests.get(
             f"https://v3.sg.media-imdb.com/suggestion/{prefix}/{urllib.parse.quote(clean)}.json",
@@ -209,19 +206,34 @@ def _fetch_actor_portrait(name: str) -> str:
         )
         if r.ok:
             for item in (r.json() or {}).get("d") or []:
-                if str(item.get("id", "")).startswith("nm") and isinstance(item.get("i"), dict) and item["i"].get("imageUrl"):
-                    raw_u = str(item["i"]["imageUrl"])
-                    img_url = re.sub(r"_V1_.*\.jpg$", "_V1_FMjpg_UX400_.jpg", raw_u)
-                    break
+                pid = str(item.get("id", ""))
+                if pid.startswith("nm"):
+                    img_url = ""
+                    if isinstance(item.get("i"), dict) and item["i"].get("imageUrl"):
+                        img_url = re.sub(r"_V1_.*\.jpg$", "_V1_FMjpg_UX400_.jpg", str(item["i"]["imageUrl"]))
+                    _actor_img_cache[ck] = (img_url, time.time())
+                    return pid, img_url
     except Exception:
         pass
+    return "", ""
+
+
+def _fetch_actor_portrait(name: str) -> str:
+    clean = str(name or "").strip()
+    if len(clean) < 2:
+        return ""
+    ck = clean.lower()
+    hit = _actor_img_cache.get(ck)
+    if hit and (time.time() - hit[1]) < IMDB_TTL:
+        return hit[0]
+    _, img_url = _lookup_imdb_person(clean)
     _actor_img_cache[ck] = (img_url, time.time())
     return img_url
 
 
-def _fetch_tvmaze_cast(imdb_id: str) -> list[dict]:
+def _fetch_tvmaze_people(imdb_id: str) -> tuple[list[dict], list[dict]]:
     if not imdb_id:
-        return []
+        return [], []
     try:
         r = requests.get(
             f"https://api.tvmaze.com/lookup/shows?imdb={urllib.parse.quote(imdb_id)}",
@@ -229,38 +241,57 @@ def _fetch_tvmaze_cast(imdb_id: str) -> list[dict]:
             timeout=3.0,
         )
         if not r.ok:
-            return []
+            return [], []
         show_id = (r.json() or {}).get("id")
         if not show_id:
-            return []
+            return [], []
         rc = requests.get(
-            f"https://api.tvmaze.com/shows/{show_id}?embed=cast",
+            f"https://api.tvmaze.com/shows/{show_id}?embed[]=cast&embed[]=crew",
             headers={"User-Agent": CHROME_UA},
             timeout=3.0,
         )
         if not rc.ok:
-            return []
-        out = []
-        seen = set()
-        for item in (((rc.json() or {}).get("_embedded") or {}).get("cast") or []):
+            return [], []
+        emb = (rc.json() or {}).get("_embedded") or {}
+        cast_out, seen_cast = [], set()
+        for item in (emb.get("cast") or []):
             person = item.get("person") or {}
             char = item.get("character") or {}
             name = str(person.get("name") or "").strip()
-            if not name or name.lower() in seen:
+            if not name or name.lower() in seen_cast:
                 continue
-            seen.add(name.lower())
+            seen_cast.add(name.lower())
             img = person.get("image") or {}
-            pic = str(img.get("medium") or img.get("original") or "").strip()
-            out.append({
+            cast_out.append({
                 "name": name,
                 "character": str(char.get("name") or "").strip(),
-                "image": pic,
+                "image": str(img.get("medium") or img.get("original") or "").strip(),
             })
-            if len(out) >= 15:
+            if len(cast_out) >= 15:
                 break
-        return out
+
+        crew_out, seen_crew = [], {}
+        for item in (emb.get("crew") or []):
+            person = item.get("person") or {}
+            name = str(person.get("name") or "").strip()
+            job = str(item.get("type") or "").strip()
+            if not name:
+                continue
+            k = name.lower()
+            img = person.get("image") or {}
+            pic = str(img.get("medium") or img.get("original") or "").strip()
+            if k in seen_crew:
+                if job and job not in seen_crew[k]["character"]:
+                    seen_crew[k]["character"] = f"{seen_crew[k]['character']}, {job}" if seen_crew[k]["character"] else job
+                continue
+            entry = {"name": name, "character": job, "image": pic}
+            seen_crew[k] = entry
+            crew_out.append(entry)
+            if len(crew_out) >= 15:
+                break
+        return cast_out, crew_out
     except Exception:
-        return []
+        return [], []
 
 
 def _fetch_wikidata_cast(imdb_id: str) -> list[dict]:
@@ -303,38 +334,57 @@ def _fetch_wikidata_cast(imdb_id: str) -> list[dict]:
         return []
 
 
-def _build_cast_details(imdb_id: str, media_type: str, base_names: list[str]) -> list[dict]:
-    entries: list[dict] = []
-    by_key: dict[str, dict] = {}
+def _fetch_wikidata_crew(imdb_id: str) -> list[dict]:
+    if not imdb_id:
+        return []
+    query = (
+        "SELECT ?jobLabel ?personLabel ?pic WHERE { "
+        f'?film wdt:P345 "{imdb_id}" . '
+        "VALUES (?prop ?jobLabel) { "
+        '(wdt:P57 "Director") (wdt:P58 "Writer") (wdt:P162 "Producer") '
+        '(wdt:P86 "Music Composer") (wdt:P344 "Cinematography") (wdt:P1040 "Editor") '
+        "} "
+        "?film ?prop ?person . "
+        "OPTIONAL { ?person wdt:P18 ?pic . } "
+        'SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } '
+        "} LIMIT 15"
+    )
+    try:
+        r = requests.get(
+            "https://query.wikidata.org/sparql",
+            params={"query": query, "format": "json"},
+            headers={"User-Agent": "IPTVMinePro/1.0"},
+            timeout=3.5,
+        )
+        if not r.ok:
+            return []
+        out, by_key = [], {}
+        for b in ((r.json() or {}).get("results") or {}).get("bindings") or []:
+            name = str((b.get("personLabel") or {}).get("value") or "").strip()
+            if not name or re.fullmatch(r"Q\d+", name):
+                continue
+            job = str((b.get("jobLabel") or {}).get("value") or "").strip()
+            pic = str((b.get("pic") or {}).get("value") or "").strip()
+            if pic.startswith("http://"):
+                pic = "https://" + pic[7:]
+            k = name.lower()
+            if k in by_key:
+                if job and job not in by_key[k]["character"]:
+                    by_key[k]["character"] = f"{by_key[k]['character']}, {job}" if by_key[k]["character"] else job
+                if pic and not by_key[k]["image"]:
+                    by_key[k]["image"] = pic
+                continue
+            entry = {"name": name, "character": job, "image": pic}
+            by_key[k] = entry
+            out.append(entry)
+        return out
+    except Exception:
+        return []
 
-    def _add(name: str, character: str = "", image: str = ""):
-        clean = str(name or "").strip()
-        if not clean:
-            return
-        k = clean.lower()
-        if k in by_key:
-            if character and not by_key[k]["character"]:
-                by_key[k]["character"] = character
-            if image and not by_key[k]["image"]:
-                by_key[k]["image"] = image
-            return
-        item = {"name": clean, "character": character.strip(), "image": image.strip()}
-        by_key[k] = item
-        entries.append(item)
 
-    for nm in (base_names or []):
-        _add(nm)
-
-    if str(media_type or "").lower() == "series" and imdb_id:
-        for c in _fetch_tvmaze_cast(imdb_id):
-            _add(c["name"], c.get("character", ""), c.get("image", ""))
-
-    if len(entries) < 6 and imdb_id:
-        for c in _fetch_wikidata_cast(imdb_id):
-            _add(c["name"], c.get("character", ""), c.get("image", ""))
-
+def _fill_missing_portraits(entries: list[dict]) -> list[dict]:
     entries = entries[:12]
-    missing = [e for e in entries if not e["image"]]
+    missing = [e for e in entries if not e.get("image")]
     if missing:
         with ThreadPoolExecutor(max_workers=min(len(missing), 6)) as pool:
             futs = {pool.submit(_fetch_actor_portrait, e["name"]): e for e in missing}
@@ -346,6 +396,62 @@ def _build_cast_details(imdb_id: str, media_type: str, base_names: list[str]) ->
                 except Exception:
                     pass
     return entries
+
+
+def _build_people_details(imdb_id: str, media_type: str, base_names: list[str], directors: list[str], writers: list[str]) -> tuple[list[dict], list[dict]]:
+    cast_entries: list[dict] = []
+    cast_by_key: dict[str, dict] = {}
+    crew_entries: list[dict] = []
+    crew_by_key: dict[str, dict] = {}
+
+    def _add_person(entries, by_key, name: str, role: str = "", image: str = "", merge_roles: bool = False):
+        clean = str(name or "").strip()
+        if not clean:
+            return
+        k = clean.lower()
+        if k in by_key:
+            if role:
+                if not by_key[k]["character"]:
+                    by_key[k]["character"] = role.strip()
+                elif merge_roles:
+                    existing_parts = [p.strip() for p in by_key[k]["character"].split(",") if p.strip()]
+                    existing_low = {p.lower() for p in existing_parts}
+                    for part in role.split(","):
+                        p = part.strip()
+                        if p and p.lower() not in existing_low:
+                            existing_parts.append(p)
+                            existing_low.add(p.lower())
+                    by_key[k]["character"] = ", ".join(existing_parts)
+            if image and not by_key[k]["image"]:
+                by_key[k]["image"] = image
+            return
+        item = {"name": clean, "character": role.strip(), "image": image.strip()}
+        by_key[k] = item
+        entries.append(item)
+
+    for nm in (base_names or []):
+        _add_person(cast_entries, cast_by_key, nm)
+    for nm in (directors or []):
+        _add_person(crew_entries, crew_by_key, nm, "Director", merge_roles=True)
+    for nm in (writers or []):
+        _add_person(crew_entries, crew_by_key, nm, "Writer", merge_roles=True)
+
+    if str(media_type or "").lower() == "series" and imdb_id:
+        tv_cast, tv_crew = _fetch_tvmaze_people(imdb_id)
+        for c in tv_cast:
+            _add_person(cast_entries, cast_by_key, c["name"], c.get("character", ""), c.get("image", ""))
+        for c in tv_crew:
+            _add_person(crew_entries, crew_by_key, c["name"], c.get("character", ""), c.get("image", ""), merge_roles=True)
+
+    if len(cast_entries) < 6 and imdb_id:
+        for c in _fetch_wikidata_cast(imdb_id):
+            _add_person(cast_entries, cast_by_key, c["name"], c.get("character", ""), c.get("image", ""))
+
+    if len(crew_entries) < 6 and imdb_id:
+        for c in _fetch_wikidata_crew(imdb_id):
+            _add_person(crew_entries, crew_by_key, c["name"], c.get("character", ""), c.get("image", ""), merge_roles=True)
+
+    return _fill_missing_portraits(cast_entries), _fill_missing_portraits(crew_entries)
 
 def fetch_imdb_info(imdb_id: str = "", title: str = "", media_type: str = "movie") -> dict:
     imdb_clean = ""
@@ -420,8 +526,10 @@ def fetch_imdb_info(imdb_id: str = "", title: str = "", media_type: str = "movie
                 stills.append(s)
 
     base_cast = [str(c) for c in (raw.get("cast") or [])[:6] if c]
+    raw_directors = [str(d) for d in (raw.get("director") or [])[:4] if d]
+    raw_writers = [str(w) for w in (raw.get("writer") or [])[:4] if w]
     resolved_imdb = raw.get("imdb_id") or raw.get("id") or imdb_clean
-    cast_details = _build_cast_details(resolved_imdb, raw.get("type") or media_type, base_cast)
+    cast_details, crew_details = _build_people_details(resolved_imdb, raw.get("type") or media_type, base_cast, raw_directors, raw_writers)
     if not base_cast and cast_details:
         base_cast = [c["name"] for c in cast_details[:6]]
 
@@ -434,6 +542,7 @@ def fetch_imdb_info(imdb_id: str = "", title: str = "", media_type: str = "movie
         "genres": [str(g) for g in (raw.get("genres") or raw.get("genre") or [])[:5] if g],
         "cast": base_cast,
         "castDetails": cast_details,
+        "crewDetails": crew_details,
         "director": [str(d) for d in (raw.get("director") or raw.get("writer") or [])[:3] if d],
         "background": bg,
         "synopsis": str(raw.get("description") or "").strip(),
@@ -456,7 +565,7 @@ def enrich_meta(meta: dict, fallback_title: str = "") -> dict:
             media_type=out.get("type") or "movie",
         )
         if info:
-            for field in ("imdbRating", "imdbId", "releaseDate", "year", "runtime", "genres", "cast", "castDetails", "director", "background", "synopsis", "trailerId", "episodeMeta"):
+            for field in ("imdbRating", "imdbId", "releaseDate", "year", "runtime", "genres", "cast", "castDetails", "crewDetails", "director", "background", "synopsis", "trailerId", "episodeMeta"):
                 if info.get(field) and not out.get(field):
                     out[field] = info[field]
             # Merge any provider screenshots with official stills
@@ -479,3 +588,201 @@ def enrich_meta(meta: dict, fallback_title: str = "") -> dict:
     except Exception:
         pass
     return out
+
+
+def _fetch_wikipedia_person(name: str) -> dict:
+    slug = urllib.parse.quote(str(name or "").strip().replace(" ", "_"))
+    if not slug:
+        return {}
+    try:
+        r = requests.get(
+            f"https://en.wikipedia.org/api/rest_v1/page/summary/{slug}",
+            headers={"User-Agent": "IPTVMinePro/1.0"},
+            timeout=3.0,
+        )
+        if not r.ok:
+            return {}
+        d = r.json() or {}
+        if d.get("type") == "disambiguation":
+            return {}
+        thumb = ((d.get("thumbnail") or {}).get("source") or (d.get("originalimage") or {}).get("source") or "").strip()
+        return {
+            "subtitle": str(d.get("description") or "").strip(),
+            "bio": str(d.get("extract") or "").strip(),
+            "image": thumb,
+        }
+    except Exception:
+        return {}
+
+
+def _fetch_tvmaze_person_credits(name: str) -> list[dict]:
+    if not name:
+        return []
+    try:
+        r = requests.get(
+            f"https://api.tvmaze.com/search/people?q={urllib.parse.quote(name)}",
+            headers={"User-Agent": CHROME_UA},
+            timeout=3.0,
+        )
+        if not r.ok or not r.json():
+            return []
+        pid = ((r.json()[0] or {}).get("person") or {}).get("id")
+        if not pid:
+            return []
+        credits = []
+        for endpoint, default_role in (("castcredits", "Actor"), ("crewcredits", "Crew")):
+            rc = requests.get(
+                f"https://api.tvmaze.com/people/{pid}/{endpoint}?embed=show",
+                headers={"User-Agent": CHROME_UA},
+                timeout=3.0,
+            )
+            if not rc.ok:
+                continue
+            for item in (rc.json() or []):
+                show = (item.get("_embedded") or {}).get("show") or {}
+                title = str(show.get("name") or "").strip()
+                if not title:
+                    continue
+                imdb_id = str((show.get("externals") or {}).get("imdb") or "").strip()
+                prem = str(show.get("premiered") or "")[:4]
+                img = ((show.get("image") or {}).get("medium") or (show.get("image") or {}).get("original") or "").strip()
+                credits.append({
+                    "title": title,
+                    "year": prem,
+                    "imdbId": imdb_id,
+                    "poster": img or (f"https://images.metahub.space/poster/small/{imdb_id}/img" if imdb_id else ""),
+                    "type": "series",
+                    "role": str(item.get("type") or default_role).strip(),
+                })
+        return credits
+    except Exception:
+        return []
+
+
+def _fetch_wikidata_person_data(nm_id: str, include_crew: bool = False) -> tuple[dict, list[dict]]:
+    if not nm_id:
+        return {}, []
+    bio_info: dict = {}
+    credits: list[dict] = []
+    q_bio = (
+        "SELECT ?born ?birthPlaceLabel WHERE { "
+        f'?person wdt:P345 "{nm_id}" . '
+        "OPTIONAL { ?person wdt:P569 ?born . } "
+        "OPTIONAL { ?person wdt:P19 ?birthPlace . } "
+        'SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } '
+        "} LIMIT 1"
+    )
+    prop_expr = "(wdt:P161|wdt:P57|wdt:P58)" if include_crew else "wdt:P161"
+    q_films = (
+        "SELECT ?filmLabel ?imdb ?year WHERE { "
+        "{ SELECT ?film ?imdb (MIN(YEAR(?pub)) AS ?year) WHERE { "
+        f'?person wdt:P345 "{nm_id}" . '
+        f"?film {prop_expr} ?person . "
+        "?film wdt:P345 ?imdb . "
+        "OPTIONAL { ?film wdt:P577 ?pub . } "
+        "} GROUP BY ?film ?imdb LIMIT 40 } "
+        'SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } '
+        "}"
+    )
+    try:
+        rb = requests.get(
+            "https://query.wikidata.org/sparql",
+            params={"query": q_bio, "format": "json"},
+            headers={"User-Agent": "IPTVMinePro/1.0"},
+            timeout=3.5,
+        )
+        if rb.ok:
+            rows = ((rb.json() or {}).get("results") or {}).get("bindings") or []
+            if rows:
+                b = rows[0]
+                born = str((b.get("born") or {}).get("value") or "")[:10]
+                bp = str((b.get("birthPlaceLabel") or {}).get("value") or "").strip()
+                if re.fullmatch(r"Q\d+", bp):
+                    bp = ""
+                bio_info = {"born": born, "birthPlace": bp}
+    except Exception:
+        pass
+
+    try:
+        rf = requests.get(
+            "https://query.wikidata.org/sparql",
+            params={"query": q_films, "format": "json"},
+            headers={"User-Agent": "IPTVMinePro/1.0"},
+            timeout=5.0,
+        )
+        if rf.ok:
+            for b in ((rf.json() or {}).get("results") or {}).get("bindings") or []:
+                title = str((b.get("filmLabel") or {}).get("value") or "").strip()
+                imdb = str((b.get("imdb") or {}).get("value") or "").strip()
+                if not title or not imdb.startswith("tt") or re.fullmatch(r"Q\d+", title):
+                    continue
+                yr = str((b.get("year") or {}).get("value") or "")[:4]
+                credits.append({
+                    "title": title,
+                    "year": yr if yr.isdigit() else "",
+                    "imdbId": imdb,
+                    "poster": f"https://images.metahub.space/poster/small/{imdb}/img",
+                    "type": "movie",
+                    "role": "",
+                })
+    except Exception:
+        pass
+    return bio_info, credits
+
+
+def fetch_person_info(name: str, role_hint: str = "") -> dict:
+    clean = str(name or "").strip()
+    if len(clean) < 2:
+        return {}
+    ck = clean.lower()
+    hit = _person_cache.get(ck)
+    if hit and (time.time() - hit[1]) < IMDB_TTL:
+        return hit[0]
+
+    is_crew = bool(re.search(r"director|writer|producer|editor|composer|cinematography|creator|casting|designer", role_hint or "", re.I))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_imdb = pool.submit(_lookup_imdb_person, clean)
+        f_wiki = pool.submit(_fetch_wikipedia_person, clean)
+        f_tvm = pool.submit(_fetch_tvmaze_person_credits, clean)
+        nm_id, imdb_img = f_imdb.result()
+        wiki = f_wiki.result()
+        tvm_credits = f_tvm.result()
+
+    bio_extra, wd_credits = _fetch_wikidata_person_data(nm_id, include_crew=is_crew)
+    if not wd_credits and not is_crew and nm_id:
+        _, wd_credits = _fetch_wikidata_person_data(nm_id, include_crew=True)
+
+    # Deduplicate & merge filmography (newest first)
+    by_key: dict[str, dict] = {}
+    for c in (wd_credits + tvm_credits):
+        key = (c.get("imdbId") or c.get("title", "")).lower()
+        if not key:
+            continue
+        if key in by_key:
+            if not by_key[key].get("year") and c.get("year"):
+                by_key[key]["year"] = c["year"]
+            if not by_key[key].get("role") and c.get("role"):
+                by_key[key]["role"] = c["role"]
+            if c.get("type") == "series":
+                by_key[key]["type"] = "series"
+            continue
+        by_key[key] = dict(c)
+
+    credits = sorted(
+        by_key.values(),
+        key=lambda x: (int(x["year"]) if str(x.get("year", "")).isdigit() else 0, x.get("title", "")),
+        reverse=True,
+    )[:36]
+
+    info = {
+        "name": clean,
+        "imdbId": nm_id,
+        "image": imdb_img or wiki.get("image") or "",
+        "subtitle": wiki.get("subtitle") or role_hint.strip(),
+        "born": bio_extra.get("born") or "",
+        "birthPlace": bio_extra.get("birthPlace") or "",
+        "bio": wiki.get("bio") or "",
+        "credits": credits,
+    }
+    _person_cache[ck] = (info, time.time())
+    return info

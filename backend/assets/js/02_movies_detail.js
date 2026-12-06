@@ -11,12 +11,18 @@ function _cleanCardTitle(raw) {
 
 async function openMovieDetail(item, forceRefresh = false) {
   const detailSeq = ++_detailReqSeq;
+  if (state.currentTab && state.currentTab !== "detail") {
+    state.detailBackTab = state.currentTab;
+  }
   state.currentDetail = { ...item, meta: null };
   try {
     sessionStorage.setItem("iptvmine_last_detail", JSON.stringify({
       title: item.title || "",
       image: item.image || "",
       link: item.link || "",
+      imdbId: item.imdbId || "",
+      type: item.type || "",
+      year: item.year || "",
       providerUrl: item.providerUrl || "",
       scraperValue: item.scraperValue || "",
     }));
@@ -58,6 +64,12 @@ async function openMovieDetail(item, forceRefresh = false) {
     castWrap.style.display = "none";
     castGrid.innerHTML = "";
   }
+  const crewWrap = document.getElementById("detailCrewWrap");
+  const crewGrid = document.getElementById("detailCrewGrid");
+  if (crewWrap && crewGrid) {
+    crewWrap.style.display = "none";
+    crewGrid.innerHTML = "";
+  }
   const trWrap = document.getElementById("detailTrailerWrap");
   if (trWrap) trWrap.style.display = "none";
   const trPlayer = document.getElementById("detailTrailerPlayer");
@@ -72,24 +84,47 @@ async function openMovieDetail(item, forceRefresh = false) {
   syncDetailBookmarkButton(item.link);
 
   try {
-    const params = new URLSearchParams({
-      provider_url: item.providerUrl,
-      scraper: item.scraperValue,
-      link: item.link,
-      title: cleanText(item.title || ""),
-    });
-    if (forceRefresh) params.set("refresh", "1");
-    const metaKey = `${item.providerUrl}::${item.scraperValue}::${item.link}`;
-    const metaHit = !forceRefresh ? uiCache.meta.get(metaKey) : null;
-    const { meta } = (metaHit && Date.now() - metaHit.at < UI_CACHE_TTL_MS)
-      ? { meta: metaHit.data }
-      : await api(`/api/movies/meta?${params.toString()}`).then((d) => {
-          if (d?.meta && (d.meta.title || (d.meta.linkList && d.meta.linkList.length))) {
-            uiCache.meta.set(metaKey, { data: d.meta, at: Date.now() });
-          }
-          return d;
-        });
+    let resolvedItem = { ...item };
+    let meta = null;
+    if (!resolvedItem.providerUrl || !resolvedItem.scraperValue) {
+      const cp = new URLSearchParams({
+        title: cleanText(resolvedItem.title || ""),
+        imdb_id: resolvedItem.imdbId || "",
+        type: resolvedItem.type || "movie",
+        year: resolvedItem.year || "",
+      });
+      const cd = await api(`/api/movies/credit-detail?${cp.toString()}`);
+      if (detailSeq !== _detailReqSeq) return;
+      if (cd?.match && cd.match.link && cd.match.providerUrl && cd.match.scraperValue) {
+        resolvedItem = { ...resolvedItem, ...cd.match };
+        state.currentDetail = { ...resolvedItem, meta: null };
+        syncDetailBookmarkButton(resolvedItem.link);
+      } else {
+        meta = cd?.meta || {};
+      }
+    }
+    if (!meta) {
+      const params = new URLSearchParams({
+        provider_url: resolvedItem.providerUrl,
+        scraper: resolvedItem.scraperValue,
+        link: resolvedItem.link,
+        title: cleanText(resolvedItem.title || ""),
+      });
+      if (forceRefresh) params.set("refresh", "1");
+      const metaKey = `${resolvedItem.providerUrl}::${resolvedItem.scraperValue}::${resolvedItem.link}`;
+      const metaHit = !forceRefresh ? uiCache.meta.get(metaKey) : null;
+      const resp = (metaHit && Date.now() - metaHit.at < UI_CACHE_TTL_MS)
+        ? { meta: metaHit.data }
+        : await api(`/api/movies/meta?${params.toString()}`).then((d) => {
+            if (d?.meta && (d.meta.title || (d.meta.linkList && d.meta.linkList.length))) {
+              uiCache.meta.set(metaKey, { data: d.meta, at: Date.now() });
+            }
+            return d;
+          });
+      meta = resp?.meta || {};
+    }
     if (detailSeq !== _detailReqSeq) return;
+    item = resolvedItem;
     state.currentDetail.meta = meta || {};
     const cardClean = _cleanCardTitle(item.title || "");
     const metaClean = cleanText(meta.title || "").trim();
@@ -141,6 +176,7 @@ async function openMovieDetail(item, forceRefresh = false) {
     }
     renderReleaseCountdown(meta.releaseDate || "", meta.type || "");
     renderDetailCast(meta.castDetails || [], meta.cast || []);
+    renderDetailCrew(meta.crewDetails || [], meta.director || []);
     renderDetailGallery(meta.screenshots || []);
     renderDetailTrailer(meta.trailerId || "", displayTitle, meta.year || "");
 
@@ -213,7 +249,7 @@ async function openMovieDetail(item, forceRefresh = false) {
 }
 
 function goBackFromDetail() {
-  navigate(state.previousTab || "home", true);
+  navigate(state.detailBackTab || state.previousTab || "home", true);
 }
 
 function closeDetailModal() {
@@ -286,14 +322,14 @@ function renderReleaseCountdown(releaseDateStr, mediaType = "movie") {
   _releaseCountdownTimer = setInterval(tick, 1000);
 }
 
-function renderDetailCast(castDetails, fallbackNames = []) {
-  const wrap = document.getElementById("detailCastWrap");
-  const grid = document.getElementById("detailCastGrid");
-  const countEl = document.getElementById("detailCastCount");
+function _renderPeopleGrid(wrapId, gridId, countId, list, fallbackNames = [], fallbackRole = "") {
+  const wrap = document.getElementById(wrapId);
+  const grid = document.getElementById(gridId);
+  const countEl = document.getElementById(countId);
   if (!wrap || !grid) return;
-  let items = Array.isArray(castDetails) ? castDetails.filter((c) => c && c.name) : [];
+  let items = Array.isArray(list) ? list.filter((c) => c && c.name) : [];
   if (!items.length && Array.isArray(fallbackNames) && fallbackNames.length) {
-    items = fallbackNames.filter(Boolean).map((name) => ({ name: String(name), character: "", image: "" }));
+    items = fallbackNames.filter(Boolean).map((name) => ({ name: String(name), character: fallbackRole, image: "" }));
   }
   if (!items.length) {
     wrap.style.display = "none";
@@ -309,7 +345,8 @@ function renderDetailCast(castDetails, fallbackNames = []) {
       const img = (c.image || "").trim();
       const words = name.split(/\s+/).filter(Boolean);
       const initials = (words.length >= 2 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
-      return `<div class="cast-card">
+      const payload = safeJsonAttr({ name, role: role || "", image: img || "" });
+      return `<div class="cast-card" role="button" tabindex="0" aria-label="${escapeHtml(name)}" onclick='openPersonPage(${payload})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();openPersonPage(${payload});}'>
         <div class="cast-photo-wrap">
           <div class="cast-fallback" aria-hidden="true">${escapeHtml(initials)}</div>
           ${img ? `<img class="cast-photo" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(img)}" alt="${escapeHtml(name)}" onerror="this.remove()" />` : ""}
@@ -323,6 +360,14 @@ function renderDetailCast(castDetails, fallbackNames = []) {
     .join("");
 }
 
+function renderDetailCast(castDetails, fallbackNames = []) {
+  _renderPeopleGrid("detailCastWrap", "detailCastGrid", "detailCastCount", castDetails, fallbackNames, "");
+}
+
+function renderDetailCrew(crewDetails, fallbackDirectors = []) {
+  _renderPeopleGrid("detailCrewWrap", "detailCrewGrid", "detailCrewCount", crewDetails, fallbackDirectors, "Director / Creator");
+}
+
 function scrollToCast() {
   const wrap = document.getElementById("detailCastWrap");
   if (wrap && wrap.style.display !== "none") {
@@ -330,6 +375,107 @@ function scrollToCast() {
   } else {
     showToast("No cast information available for this title");
   }
+}
+
+function scrollToCrew() {
+  const wrap = document.getElementById("detailCrewWrap");
+  if (wrap && wrap.style.display !== "none") {
+    wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    showToast("No crew information available for this title");
+  }
+}
+
+let _personReqSeq = 0;
+async function openPersonPage(personOrName, role = "", image = "", pushUrl = true) {
+  const info = typeof personOrName === "object" && personOrName ? personOrName : { name: personOrName, role, image };
+  const name = cleanText(info.name || "").trim();
+  if (!name) return;
+  const seq = ++_personReqSeq;
+  if (state.currentTab && state.currentTab !== "person") {
+    state.personBackTab = state.currentTab;
+    state.personDetailSnapshot = state.currentTab === "detail" && state.currentDetail ? { ...state.currentDetail } : null;
+  }
+  state.currentPerson = { name, role: info.role || "", image: info.image || "" };
+  try { sessionStorage.setItem("iptvmine_last_person", JSON.stringify(state.currentPerson)); } catch {}
+  navigate("person", pushUrl);
+  window.scrollTo(0, 0);
+
+  document.getElementById("personName").textContent = name;
+  document.title = `${name} — IPTVMine Pro`;
+  const photoEl = document.getElementById("personPhoto");
+  if (info.image) { photoEl.style.display = "block"; photoEl.src = info.image; }
+  else { photoEl.style.display = "none"; photoEl.removeAttribute("src"); }
+  document.getElementById("personBadges").innerHTML = info.role ? `<span class="badge">${escapeHtml(info.role)}</span>` : "";
+  document.getElementById("personBio").innerHTML = `<span class="skel skel-line"></span><span class="skel skel-line short"></span>`;
+  document.getElementById("personCreditsCount").textContent = "0";
+  document.getElementById("personCreditsGrid").innerHTML = '<div class="skeleton-card"></div>'.repeat(8);
+
+  try {
+    const params = new URLSearchParams({ name, role: info.role || "" });
+    const { person } = await api(`/api/movies/person?${params.toString()}`);
+    if (seq !== _personReqSeq) return;
+    const p = person || {};
+    const finalName = cleanText(p.name || name);
+    document.getElementById("personName").textContent = finalName;
+    document.title = `${finalName} — IPTVMine Pro`;
+    const finalImg = p.image || info.image || "";
+    if (finalImg) { photoEl.style.display = "block"; photoEl.src = finalImg; }
+    document.getElementById("personBadges").innerHTML = [
+      p.subtitle ? `<span class="badge">${escapeHtml(p.subtitle)}</span>` : "",
+      p.born ? `<span class="badge">Born: ${escapeHtml(p.born)}</span>` : "",
+      p.birthPlace ? `<span class="badge">${escapeHtml(p.birthPlace)}</span>` : "",
+      p.imdbId ? `<span class="badge">${escapeHtml(p.imdbId)}</span>` : "",
+    ].join("");
+    document.getElementById("personBio").textContent = cleanText(p.bio || "No biography available.");
+
+    const credits = p.credits || [];
+    document.getElementById("personCreditsCount").textContent = String(credits.length);
+    const grid = document.getElementById("personCreditsGrid");
+    if (!credits.length) {
+      grid.innerHTML = `<div class="empty-state">No movies or TV shows found for ${escapeHtml(finalName)}.</div>`;
+      return;
+    }
+    grid.innerHTML = credits
+      .map((c) => {
+        const title = cleanText(c.title || "Untitled");
+        const initial = (title.trim()[0] || "M").toUpperCase();
+        const badge = [c.year, c.role || (c.type === "series" ? "Series" : "Movie")].filter(Boolean).join(" • ");
+        const creditPayload = safeJsonAttr({
+          title,
+          image: c.poster || "",
+          imdbId: c.imdbId || "",
+          type: c.type || "movie",
+          year: c.year || "",
+          link: c.imdbId ? `imdb:${c.imdbId}` : `title:${title}`,
+          providerUrl: "",
+          scraperValue: "",
+        });
+        return `<div class="poster-card" role="button" tabindex="0" aria-label="${escapeHtml(title)}" onclick='openMovieDetail(${creditPayload})' onkeydown='if(event.key==="Enter"||event.key===" "){event.preventDefault();openMovieDetail(${creditPayload});}'>
+          <div class="poster-media">
+            <div class="poster-fallback" aria-hidden="true">${escapeHtml(initial)}</div>
+            ${c.poster ? `<img class="poster-img" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(c.poster)}" alt="${escapeHtml(title)}" onerror="this.remove()" />` : ""}
+            <div class="poster-scrim" aria-hidden="true"></div>
+            <div class="poster-hover-play" aria-hidden="true">${ICON_PLAY}</div>
+            ${badge ? `<div class="poster-badge">${escapeHtml(badge)}</div>` : ""}
+          </div>
+          <div class="poster-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
+        </div>`;
+      })
+      .join("");
+  } catch (err) {
+    if (seq !== _personReqSeq) return;
+    document.getElementById("personBio").textContent = `Could not load profile: ${err.message}`;
+    document.getElementById("personCreditsGrid").innerHTML = "";
+  }
+}
+
+function goBackFromPerson() {
+  if (state.personBackTab === "detail" && state.personDetailSnapshot && state.personDetailSnapshot.link) {
+    openMovieDetail(state.personDetailSnapshot, false);
+    return;
+  }
+  navigate(state.personBackTab || state.previousTab || "home", true);
 }
 
 function renderDetailGallery(shots) {

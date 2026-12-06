@@ -124,6 +124,9 @@ const state = {
   selectedCategory: null,
   moviePage: 1,
   currentDetail: null,
+  detailBackTab: "home",
+  currentPerson: null,
+  personBackTab: "detail",
   playerStreams: [],
   playerMeta: null,
   hls: null,
@@ -210,6 +213,7 @@ const TAB_ROUTES = {
   history: { path: "/history", title: "Watch History & Bookmarks — IPTVMine Pro" },
   settings: { path: "/settings", title: "Settings — IPTVMine Pro" },
   detail: { path: "/detail", title: "Details — IPTVMine Pro" },
+  person: { path: "/person", title: "Person — IPTVMine Pro" },
   search: { path: "/search", title: "Search — IPTVMine Pro" },
   login: { path: "/login", title: "Sign In — IPTVMine Pro" },
   register: { path: "/register", title: "Register — IPTVMine Pro" },
@@ -226,6 +230,7 @@ function tabFromPath(pathname) {
   if (p === "/history" || p === "/bookmarks") return "history";
   if (p === "/settings") return "settings";
   if (p === "/detail") return "detail";
+  if (p === "/person") return "person";
   if (p === "/search") return "search";
   if (p === "/login") return "login";
   if (p === "/register") return "register";
@@ -248,13 +253,23 @@ function navigate(tab, pushUrl = true) {
     } catch {}
     safeTab = "home";
   }
-  if (state.currentTab && state.currentTab !== "detail" && state.currentTab !== "search") {
+  if (safeTab === "person" && !state.currentPerson) {
+    try {
+      const savedP = JSON.parse(sessionStorage.getItem("iptvmine_last_person") || "null");
+      if (savedP && savedP.name) {
+        openPersonPage(savedP.name, savedP.role || "", savedP.image || "", false);
+        return;
+      }
+    } catch {}
+    safeTab = "home";
+  }
+  if (state.currentTab && state.currentTab !== "detail" && state.currentTab !== "search" && state.currentTab !== "person") {
     uiCache.scrollByTab[state.currentTab] = window.scrollY || 0;
     if (safeTab === "detail" || safeTab === "search") state.previousTab = state.currentTab;
   }
   state.currentTab = safeTab;
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${safeTab}`));
-  const activeNavTab = (safeTab === "detail" || safeTab === "search") ? (state.previousTab || "home") : safeTab;
+  const activeNavTab = (safeTab === "detail" || safeTab === "search" || safeTab === "person") ? (state.previousTab || "home") : safeTab;
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === activeNavTab));
 
   const routeInfo = TAB_ROUTES[safeTab];

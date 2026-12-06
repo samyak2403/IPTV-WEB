@@ -18,10 +18,17 @@ async function copyCurrentStreamUrl() {
   }
 }
 
-function openGlobalSearch() {
+function openGlobalSearch(initialQuery = "") {
   if (state.currentTab !== "search") navigate("search", true);
   const inp = document.getElementById("globalSearchInput");
-  if (inp) setTimeout(() => inp.focus(), 50);
+  if (inp) {
+    if (typeof initialQuery === "string" && initialQuery.trim()) {
+      inp.value = initialQuery.trim();
+      runGlobalSearch(true);
+    } else {
+      setTimeout(() => inp.focus(), 50);
+    }
+  }
 }
 
 function closeGlobalSearch() {
