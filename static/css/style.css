@@ -1068,6 +1068,61 @@ html[data-theme="light"] .top-bar {
   font-size: 0.86rem;
   margin: 8px 0 0;
 }
+.release-countdown-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  width: fit-content;
+  max-width: 100%;
+}
+.release-countdown-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.release-countdown-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+.release-countdown-timer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rc-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 40px;
+}
+.rc-num {
+  font-size: 1.4rem;
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.rc-lbl {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.rc-sep {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--muted);
+  margin-top: -10px;
+}
 .active-bookmark {
   border-color: var(--accent) !important;
   color: var(--accent) !important;
@@ -1078,6 +1133,72 @@ html[data-theme="light"] .top-bar {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
+}
+.cast-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px 14px;
+}
+.cast-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.cast-photo-wrap {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.cast-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+.cast-photo {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+  transition: transform 0.22s ease;
+}
+.cast-card:hover .cast-photo {
+  transform: scale(1.03);
+}
+.cast-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cast-name {
+  font-weight: 700;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cast-role {
+  font-size: 0.78rem;
+  line-height: 1.25;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gallery-thumb {
   aspect-ratio: 16 / 9;
@@ -2281,9 +2402,23 @@ html, body {
   .detail-genres {
     justify-content: center;
   }
+  .release-countdown-box {
+    width: 100%;
+    justify-content: center;
+    padding: 10px 12px;
+    gap: 8px 14px;
+  }
+  .release-countdown-head {
+    width: 100%;
+    justify-content: center;
+  }
   .gallery-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
+  }
+  .cast-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
   .download-drawer {
     padding: 12px;
@@ -3151,6 +3286,8 @@ body.device-android .detail-hero-inner { align-items: center; text-align: center
 body.device-android .detail-poster-lg { width: 140px; }
 body.device-android .detail-badges,
 body.device-android .detail-genres { justify-content: center; }
+body.device-android .release-countdown-box { width: 100%; justify-content: center; padding: 10px 12px; }
+body.device-android .release-countdown-head { width: 100%; justify-content: center; }
 body.device-android .detail-actions {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -3159,6 +3296,7 @@ body.device-android .detail-actions {
 }
 body.device-android .detail-actions > button { min-height: 42px; justify-content: center; }
 body.device-android .gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+body.device-android .cast-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px !important; }
 body.device-android .download-drawer { padding: 12px; }
 body.device-android .download-drawer .list-row,
 body.device-android #detailDownloadList .list-row,

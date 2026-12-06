@@ -16,6 +16,8 @@ function clearClientContentCache() {
   uiCache.homeVodAt = 0;
   uiCache.moviesLoaded = false;
   uiCache.channelsLoaded = false;
+  state.homeRowPages = {};
+  state.homeRowExhausted = {};
   uiCache.meta.clear();
   uiCache.episodes.clear();
   uiCache.posts.clear();
@@ -105,6 +107,9 @@ const state = {
   currentDetailEpisodes: [],
   homeActiveRowIdx: 0,
   homeRowPages: {},
+  homeRowExhausted: {},
+  _loadingHomeMore: false,
+  _loadingMoviesMore: false,
   currentUser: null,
   pendingVerifyEmail: "",
   adminSubTab: "users",
@@ -266,7 +271,10 @@ function navigate(tab, pushUrl = true) {
   else if (safeTab === "search") setTimeout(() => document.getElementById("globalSearchInput")?.focus(), 50);
   else if (safeTab === "admin") initAdminPage();
   const savedY = uiCache.scrollByTab[safeTab] || 0;
-  requestAnimationFrame(() => window.scrollTo(0, savedY));
+  requestAnimationFrame(() => {
+    window.scrollTo(0, savedY);
+    _syncAutoLoadMoreObservers();
+  });
 }
 
 window.addEventListener("popstate", (e) => {
@@ -418,11 +426,37 @@ function selectHomeVodRow(idx) {
   if (uiCache.homeVod) renderHomeVodGrid(uiCache.homeVod);
 }
 
+let _autoLoadObserver = null;
+function _syncAutoLoadMoreObservers() {
+  if (typeof IntersectionObserver !== "function") return;
+  if (!_autoLoadObserver) {
+    _autoLoadObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          if (entry.target.id === "homeLoadMoreBtn" && state.currentTab === "home") {
+            loadMoreHomeVod();
+          } else if (entry.target.id === "movieLoadMoreBar" && state.currentTab === "movies") {
+            loadMoreMovies();
+          }
+        }
+      },
+      { rootMargin: "320px 0px" }
+    );
+  }
+  _autoLoadObserver.disconnect();
+  const homeBtn = document.getElementById("homeLoadMoreBtn");
+  if (homeBtn && !homeBtn.disabled) _autoLoadObserver.observe(homeBtn);
+  const movieBar = document.getElementById("movieLoadMoreBar");
+  if (movieBar && movieBar.style.display !== "none") _autoLoadObserver.observe(movieBar);
+}
+
 function renderHomeVodGrid(data) {
   const vodEl = document.getElementById("homeVodRows");
   if (!vodEl || !data || !data.rows || !data.rows.length) return;
   const activeIdx = Math.min(state.homeActiveRowIdx || 0, data.rows.length - 1);
   const row = data.rows[activeIdx];
+  const exhausted = Boolean(state.homeRowExhausted[activeIdx]);
   const tabsHtml = data.rows
     .map((r, i) => `<button class="chip ${i === activeIdx ? "active" : ""}" onclick="selectHomeVodRow(${i})">${escapeHtml(r.title)}</button>`)
     .join("");
@@ -434,18 +468,20 @@ function renderHomeVodGrid(data) {
     <div class="poster-grid poster-grid-portal">
       ${(row.items || []).map((m, idx) => renderPosterCard(m, data.provider_url, data.scraper?.value || "", { categoryTitle: row.title || "", sourceView: "home", index: idx })).join("")}
     </div>
-    <div class="center-bar">
-      <button class="ghost-btn" id="homeLoadMoreBtn" onclick="loadMoreHomeVod()">Load More</button>
-    </div>`;
+    ${exhausted ? "" : `<div class="center-bar"><button class="ghost-btn" id="homeLoadMoreBtn" onclick="loadMoreHomeVod()">Load More</button></div>`}`;
+  _syncAutoLoadMoreObservers();
 }
 
 async function loadMoreHomeVod() {
+  if (state._loadingHomeMore) return;
   const data = uiCache.homeVod;
   if (!data || !data.rows || !data.rows.length) return;
   const activeIdx = Math.min(state.homeActiveRowIdx || 0, data.rows.length - 1);
+  if (state.homeRowExhausted[activeIdx]) return;
   const row = data.rows[activeIdx];
   const nextPage = (state.homeRowPages[activeIdx] || 1) + 1;
   const btn = document.getElementById("homeLoadMoreBtn");
+  state._loadingHomeMore = true;
   if (btn) { btn.disabled = true; btn.textContent = "Loading..."; }
   try {
     const params = new URLSearchParams({
@@ -456,18 +492,29 @@ async function loadMoreHomeVod() {
     });
     const res = await api(`/api/movies/posts?${params.toString()}`);
     const newItems = res.items || [];
-    if (newItems.length) {
-      const existing = new Set((row.items || []).map((x) => x.link));
-      newItems.forEach((it) => { if (!existing.has(it.link)) row.items.push(it); });
+    const existing = new Set((row.items || []).map((x) => x.link));
+    let added = 0;
+    newItems.forEach((it) => {
+      if (!existing.has(it.link)) {
+        existing.add(it.link);
+        row.items.push(it);
+        added++;
+      }
+    });
+    if (added > 0) {
       state.homeRowPages[activeIdx] = nextPage;
+      state._loadingHomeMore = false;
       renderHomeVodGrid(data);
     } else {
-      showToast("No more titles in this category");
-      if (btn) { btn.disabled = false; btn.textContent = "Load More"; }
+      state.homeRowExhausted[activeIdx] = true;
+      state._loadingHomeMore = false;
+      renderHomeVodGrid(data);
     }
   } catch (err) {
     showToast(`Failed to load more: ${err.message}`);
     if (btn) { btn.disabled = false; btn.textContent = "Load More"; }
+  } finally {
+    state._loadingHomeMore = false;
   }
 }
 
@@ -750,7 +797,13 @@ function selectMovieCategory(idx) {
 async function fetchMoviePosts(page = 1, append = false) {
   const grid = document.getElementById("movieGrid");
   const moreBar = document.getElementById("movieLoadMoreBar");
+  const moreBtn = moreBar?.querySelector("button");
   if (!append) grid.innerHTML = '<div class="skeleton-card"></div>'.repeat(10);
+  else {
+    if (state._loadingMoviesMore) return;
+    state._loadingMoviesMore = true;
+    if (moreBtn) { moreBtn.disabled = true; moreBtn.textContent = "Loading..."; }
+  }
 
   try {
     const params = new URLSearchParams({
@@ -778,6 +831,12 @@ async function fetchMoviePosts(page = 1, append = false) {
     moreBar.style.display = (data.items || []).length >= 10 ? "block" : "none";
   } catch (err) {
     if (!append) grid.innerHTML = `<div class="empty-state">Failed to load movies: ${escapeHtml(err.message)}</div>`;
+  } finally {
+    if (append) {
+      state._loadingMoviesMore = false;
+      if (moreBtn) { moreBtn.disabled = false; moreBtn.textContent = "Load More"; }
+    }
+    _syncAutoLoadMoreObservers();
   }
 }
 

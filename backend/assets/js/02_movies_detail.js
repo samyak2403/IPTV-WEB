@@ -45,11 +45,18 @@ async function openMovieDetail(item, forceRefresh = false) {
   if (castEl) { castEl.style.display = "none"; castEl.textContent = ""; }
   const creatorsEl = document.getElementById("detailCreators");
   if (creatorsEl) { creatorsEl.style.display = "none"; creatorsEl.textContent = ""; }
+  renderReleaseCountdown("", "");
   const galWrap = document.getElementById("detailGalleryWrap");
   const galGrid = document.getElementById("detailGalleryGrid");
   if (galWrap && galGrid) {
     galWrap.style.display = "block";
     galGrid.innerHTML = `<span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span><span class="skel skel-thumb"></span>`;
+  }
+  const castWrap = document.getElementById("detailCastWrap");
+  const castGrid = document.getElementById("detailCastGrid");
+  if (castWrap && castGrid) {
+    castWrap.style.display = "none";
+    castGrid.innerHTML = "";
   }
   const trWrap = document.getElementById("detailTrailerWrap");
   if (trWrap) trWrap.style.display = "none";
@@ -132,6 +139,8 @@ async function openMovieDetail(item, forceRefresh = false) {
       creatorsEl.textContent = `Creators / Director: ${meta.director.join(", ")}`;
       creatorsEl.style.display = "block";
     }
+    renderReleaseCountdown(meta.releaseDate || "", meta.type || "");
+    renderDetailCast(meta.castDetails || [], meta.cast || []);
     renderDetailGallery(meta.screenshots || []);
     renderDetailTrailer(meta.trailerId || "", displayTitle, meta.year || "");
 
@@ -220,6 +229,109 @@ function closeDownloadBox() {
   const box = document.getElementById("downloadModal");
   if (box) box.style.display = "none";
 }
+let _releaseCountdownTimer = null;
+function renderReleaseCountdown(releaseDateStr, mediaType = "movie") {
+  clearInterval(_releaseCountdownTimer);
+  _releaseCountdownTimer = null;
+  const box = document.getElementById("detailReleaseCountdown");
+  if (!box) return;
+  const raw = String(releaseDateStr || "").trim();
+  if (!raw) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00Z` : raw;
+  const targetMs = Date.parse(iso);
+  if (!Number.isFinite(targetMs) || targetMs <= Date.now()) {
+    box.style.display = "none";
+    box.innerHTML = "";
+    return;
+  }
+  const label = String(mediaType || "").toLowerCase() === "series" ? "Series Releases in" : "Movies Releases in";
+  const dateLabel = new Date(targetMs).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const pad2 = (n) => String(Math.max(0, Math.floor(n))).padStart(2, "0");
+
+  const tick = () => {
+    const diffSec = Math.floor((targetMs - Date.now()) / 1000);
+    if (diffSec <= 0) {
+      clearInterval(_releaseCountdownTimer);
+      _releaseCountdownTimer = null;
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    const days = Math.floor(diffSec / 86400);
+    const hrs = Math.floor((diffSec % 86400) / 3600);
+    const mins = Math.floor((diffSec % 3600) / 60);
+    const secs = diffSec % 60;
+    box.innerHTML = `
+      <div class="release-countdown-head">
+        <span class="release-countdown-label">${escapeHtml(label)}</span>
+        <span class="badge" style="margin-left:0;">${escapeHtml(dateLabel)}</span>
+      </div>
+      <div class="release-countdown-timer" aria-live="off">
+        <div class="rc-unit"><span class="rc-num">${pad2(days)}</span><span class="rc-lbl">Days</span></div>
+        <span class="rc-sep">:</span>
+        <div class="rc-unit"><span class="rc-num">${pad2(hrs)}</span><span class="rc-lbl">Hrs</span></div>
+        <span class="rc-sep">:</span>
+        <div class="rc-unit"><span class="rc-num">${pad2(mins)}</span><span class="rc-lbl">Min</span></div>
+        <span class="rc-sep">:</span>
+        <div class="rc-unit"><span class="rc-num">${pad2(secs)}</span><span class="rc-lbl">Sec</span></div>
+      </div>`;
+  };
+
+  box.style.display = "flex";
+  tick();
+  _releaseCountdownTimer = setInterval(tick, 1000);
+}
+
+function renderDetailCast(castDetails, fallbackNames = []) {
+  const wrap = document.getElementById("detailCastWrap");
+  const grid = document.getElementById("detailCastGrid");
+  const countEl = document.getElementById("detailCastCount");
+  if (!wrap || !grid) return;
+  let items = Array.isArray(castDetails) ? castDetails.filter((c) => c && c.name) : [];
+  if (!items.length && Array.isArray(fallbackNames) && fallbackNames.length) {
+    items = fallbackNames.filter(Boolean).map((name) => ({ name: String(name), character: "", image: "" }));
+  }
+  if (!items.length) {
+    wrap.style.display = "none";
+    grid.innerHTML = "";
+    return;
+  }
+  if (countEl) countEl.textContent = String(items.length);
+  wrap.style.display = "block";
+  grid.innerHTML = items
+    .map((c) => {
+      const name = cleanText(c.name || "");
+      const role = cleanText(c.character || "");
+      const img = (c.image || "").trim();
+      const words = name.split(/\s+/).filter(Boolean);
+      const initials = (words.length >= 2 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
+      return `<div class="cast-card">
+        <div class="cast-photo-wrap">
+          <div class="cast-fallback" aria-hidden="true">${escapeHtml(initials)}</div>
+          ${img ? `<img class="cast-photo" loading="lazy" referrerpolicy="no-referrer" src="${escapeHtml(img)}" alt="${escapeHtml(name)}" onerror="this.remove()" />` : ""}
+        </div>
+        <div class="cast-meta">
+          <div class="cast-name" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
+          ${role ? `<div class="cast-role" title="${escapeHtml(role)}">${escapeHtml(role)}</div>` : ""}
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function scrollToCast() {
+  const wrap = document.getElementById("detailCastWrap");
+  if (wrap && wrap.style.display !== "none") {
+    wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+  } else {
+    showToast("No cast information available for this title");
+  }
+}
+
 function renderDetailGallery(shots) {
   const wrap = document.getElementById("detailGalleryWrap");
   const grid = document.getElementById("detailGalleryGrid");
