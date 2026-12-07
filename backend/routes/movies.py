@@ -24,6 +24,9 @@ def api_movies_home():
 
     manifest = vega_runner.fetch_manifest(provider["url"])
     installed_scrapers = [m for m in manifest if m["value"] in installed]
+    selected_ext = (request.args.get("scraper") or database.get_setting("selected_extension", "", owner_key=owner) or "").strip()
+    if selected_ext:
+        installed_scrapers.sort(key=lambda m: 0 if m["value"] == selected_ext else 1)
     errors = []
 
     for scraper in installed_scrapers:

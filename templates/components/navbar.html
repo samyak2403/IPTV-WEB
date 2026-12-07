@@ -8,6 +8,17 @@
       </div>
 
       <div class="top-actions">
+        <div class="nav-ext-wrap" id="navExtWrap">
+          <button type="button" class="nav-ext-trigger" id="navExtTrigger" aria-haspopup="listbox" aria-expanded="false" title="Switch Active Extension" onclick="toggleHeaderExtMenu(event)">
+            <span class="nav-ext-grid-icon" aria-hidden="true">
+              <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="6" height="6" rx="1.2" transform="rotate(12 17 6)"/></svg>
+            </span>
+            <span class="nav-ext-label" id="navExtLabel">Extensions</span>
+            <svg class="svg-icon sm nav-ext-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="nav-ext-menu" id="navExtMenu" role="listbox" style="display:none;"></div>
+        </div>
+
         <button class="primary-btn nav-add-btn" title="Add IPTV or Movie Provider" onclick="openAddProviderModal()">
           <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
           <span>Add</span>

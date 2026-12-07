@@ -87,3 +87,19 @@
       <img id="lightboxImg" referrerpolicy="no-referrer" alt="Preview" />
     </div>
   </div>
+
+  <!-- Episode Preview Card Dialog -->
+  <div class="modal-backdrop" id="episodePreviewModal" style="display:none;" onclick="if(event.target===this) closeEpisodePreview()">
+    <div class="ep-preview-card" role="dialog" aria-modal="true" aria-labelledby="epPreviewTitle" onclick="event.stopPropagation()">
+      <div class="ep-preview-media" id="epPreviewMedia">
+        <img id="epPreviewImg" referrerpolicy="no-referrer" alt="Episode Preview" onerror="fallbackEpisodeThumb(this)" />
+        <button type="button" class="ep-preview-close" aria-label="Close Episode Preview" onclick="closeEpisodePreview()">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="ep-preview-body">
+        <h2 id="epPreviewTitle" class="ep-preview-title"></h2>
+        <p id="epPreviewOverview" class="ep-preview-overview"></p>
+      </div>
+    </div>
+  </div>

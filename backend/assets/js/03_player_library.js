@@ -410,6 +410,7 @@ async function selectExtProviderSource(providerUrl) {
   state.settings.selected_vega_provider = providerUrl;
   clearClientContentCache();
   await loadExtensionsPage(false);
+  loadHeaderExtensions(false);
 }
 
 async function loadExtensionsPage(force = false) {
@@ -471,6 +472,7 @@ async function toggleExtension(value, install, displayName) {
   clearClientContentCache();
   showToast(install ? `Installed ${displayName}` : `Removed ${displayName}`);
   loadExtensionsPage(false);
+  loadHeaderExtensions(false);
 }
 
 const ICON_DNS_CHECK = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
@@ -527,7 +529,13 @@ async function testActiveDns() {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" || e.key === "Backspace") {
     if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-    if (document.getElementById("downloadModal")?.style.display !== "none") {
+    if (document.getElementById("navExtMenu")?.style.display !== "none") {
+      e.preventDefault();
+      closeHeaderExtMenu();
+    } else if (document.getElementById("episodePreviewModal")?.style.display !== "none") {
+      e.preventDefault();
+      closeEpisodePreview();
+    } else if (document.getElementById("downloadModal")?.style.display !== "none") {
       e.preventDefault();
       closeDownloadBox();
     } else if (document.getElementById("playerModal").style.display !== "none") {
@@ -567,6 +575,7 @@ document.addEventListener("keydown", (e) => {
     applyDeviceMode(settings.tv_mode || "auto");
   } catch {}
   await refreshAuthState();
+  loadHeaderExtensions();
   const startTab = window.__INITIAL_TAB__ || tabFromPath(window.location.pathname);
   navigate(startTab, false);
 })();

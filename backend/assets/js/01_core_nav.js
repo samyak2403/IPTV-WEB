@@ -372,6 +372,94 @@ async function toggleTvMode() {
 
 // ── Home Tab ────────────────────────────────────────────────────────────────
 
+const ICON_MENU_CHECK = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
+function closeHeaderExtMenu() {
+  const menu = document.getElementById("navExtMenu");
+  const trigger = document.getElementById("navExtTrigger");
+  if (menu) menu.style.display = "none";
+  if (trigger) {
+    trigger.classList.remove("is-open");
+    trigger.setAttribute("aria-expanded", "false");
+  }
+}
+
+function toggleHeaderExtMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById("navExtMenu");
+  const trigger = document.getElementById("navExtTrigger");
+  if (!menu || !trigger) return;
+  const open = menu.style.display === "none" || !menu.style.display;
+  if (open) {
+    renderHeaderExtMenu();
+    menu.style.display = "flex";
+    trigger.classList.add("is-open");
+    trigger.setAttribute("aria-expanded", "true");
+  } else {
+    closeHeaderExtMenu();
+  }
+}
+
+function renderHeaderExtMenu() {
+  const labelEl = document.getElementById("navExtLabel");
+  const menu = document.getElementById("navExtMenu");
+  const installed = state.movieScrapers || [];
+  const activeVal = state.settings?.selected_extension || state.selectedScraper?.value || installed[0]?.value || "";
+  const activeExt = installed.find((e) => e.value === activeVal) || installed[0] || null;
+  if (labelEl) {
+    labelEl.textContent = activeExt ? cleanText(activeExt.display_name || activeExt.value) : "No Extension";
+  }
+  if (!menu) return;
+  if (!installed.length) {
+    menu.innerHTML = `<button type="button" class="nav-ext-item" onclick="closeHeaderExtMenu(); navigate('extensions')">
+      <span class="nav-ext-item-bar"></span>
+      <span class="nav-ext-item-name">Install Extensions...</span>
+    </button>`;
+    return;
+  }
+  menu.innerHTML = installed
+    .map((ext) => {
+      const isAct = activeExt && ext.value === activeExt.value;
+      return `<button type="button" class="nav-ext-item${isAct ? " is-active" : ""}" role="option" aria-selected="${isAct ? "true" : "false"}" onclick='selectHeaderExtension(${safeJsonAttr(ext.value)})'>
+        <span class="nav-ext-item-bar" aria-hidden="true"></span>
+        ${renderExtensionIcon(ext, "sm")}
+        <span class="nav-ext-item-name">${escapeHtml(cleanText(ext.display_name || ext.value))}</span>
+        <span class="nav-ext-item-check" aria-hidden="true">${isAct ? ICON_MENU_CHECK : ""}</span>
+      </button>`;
+    })
+    .join("");
+}
+
+async function loadHeaderExtensions(force = false) {
+  try {
+    const data = await api(`/api/extensions${force ? "?refresh=1" : ""}`);
+    state.movieProviderUrl = data.provider_url || state.movieProviderUrl || "";
+    state.movieScrapers = (data.extensions || []).filter((e) => e.installed);
+    renderHeaderExtMenu();
+  } catch {}
+}
+
+async function selectHeaderExtension(value) {
+  closeHeaderExtMenu();
+  const ext = (state.movieScrapers || []).find((e) => e.value === value);
+  if (!ext) return;
+  state.settings.selected_extension = value;
+  state.selectedScraper = ext;
+  state.selectedCategory = null;
+  state.moviePage = 1;
+  state.homeActiveRowIdx = 0;
+  renderHeaderExtMenu();
+  clearClientContentCache();
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ selected_extension: value }) }).catch(() => {});
+  if (state.currentTab === "movies") loadMoviesTab(true);
+  else if (state.currentTab === "home") loadHome(true);
+}
+
+document.addEventListener("click", (e) => {
+  const wrap = document.getElementById("navExtWrap");
+  if (wrap && !wrap.contains(e.target)) closeHeaderExtMenu();
+});
+
 async function loadHome(force = false) {
   const videosEl = document.getElementById("homeMyVideos");
   const vodEl = document.getElementById("homeVodRows");
@@ -433,7 +521,8 @@ async function loadHome(force = false) {
       ? uiCache.homeVod
       : null;
     if (!data) {
-      data = await api("/api/movies/home");
+      const selExt = state.settings?.selected_extension || "";
+      data = await api(`/api/movies/home${selExt ? `?scraper=${encodeURIComponent(selExt)}` : ""}`);
       if (data && data.rows && data.rows.length) {
         uiCache.homeVod = data;
         uiCache.homeVodAt = Date.now();
@@ -776,9 +865,10 @@ async function loadMoviesTab(force = false) {
       return;
     }
 
-    if (!state.selectedScraper || !installed.some((s) => s.value === state.selectedScraper.value)) {
-      state.selectedScraper = installed[0];
-    }
+    const preferredVal = state.selectedScraper?.value || state.settings?.selected_extension || "";
+    const preferred = installed.find((s) => s.value === preferredVal);
+    state.selectedScraper = preferred || installed[0];
+    renderHeaderExtMenu();
 
     scraperChips.innerHTML = installed
       .map(
@@ -794,6 +884,11 @@ async function loadMoviesTab(force = false) {
 
 function selectMovieScraper(val) {
   state.selectedScraper = state.movieScrapers.find((s) => s.value === val) || state.movieScrapers[0];
+  if (state.selectedScraper) {
+    state.settings.selected_extension = state.selectedScraper.value;
+    api("/api/settings", { method: "POST", body: JSON.stringify({ selected_extension: state.selectedScraper.value }) }).catch(() => {});
+    renderHeaderExtMenu();
+  }
   state.selectedCategory = null;
   state.moviePage = 1;
   loadMoviesTab(true);

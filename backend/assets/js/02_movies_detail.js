@@ -680,6 +680,45 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
   filterDetailEpisodes();
 }
 
+function openEpisodePreview(epIdx) {
+  const ep = (state.currentDetailEpisodes || []).find((e) => e && e.idx === epIdx);
+  const modal = document.getElementById("episodePreviewModal");
+  const media = document.getElementById("epPreviewMedia");
+  const titleEl = document.getElementById("epPreviewTitle");
+  const ovEl = document.getElementById("epPreviewOverview");
+  if (!ep || !modal || !media || !titleEl || !ovEl) return;
+
+  const imgSrc = ep.thumbnail || ep.fallbackThumb || "";
+  let imgEl = document.getElementById("epPreviewImg");
+  if (!imgEl && imgSrc) {
+    imgEl = document.createElement("img");
+    imgEl.id = "epPreviewImg";
+    imgEl.referrerPolicy = "no-referrer";
+    imgEl.alt = "Episode Preview";
+    imgEl.onerror = function () { fallbackEpisodeThumb(this); };
+    media.prepend(imgEl);
+  }
+  if (imgEl) {
+    if (imgSrc) {
+      imgEl.dataset.fallback = ep.fallbackThumb || "";
+      imgEl.src = imgSrc;
+      imgEl.style.display = "block";
+    } else {
+      imgEl.removeAttribute("src");
+      imgEl.style.display = "none";
+    }
+  }
+  media.classList.toggle("no-img", !imgSrc);
+  titleEl.textContent = ep.title || `Episode ${ep.epNum}`;
+  ovEl.textContent = ep.overview || "No description available.";
+  modal.style.display = "flex";
+}
+
+function closeEpisodePreview() {
+  const modal = document.getElementById("episodePreviewModal");
+  if (modal) modal.style.display = "none";
+}
+
 function fallbackEpisodeThumb(img) {
   const fb = img.dataset.fallback || "";
   if (fb && img.src !== fb) {
@@ -708,7 +747,7 @@ function filterDetailEpisodes() {
         </div>
         <div class="row-info episode-info">
           <div class="row-title">${escapeHtml(ep.title)} ${ep.quality ? `<span class="badge">${escapeHtml(ep.quality)}</span>` : ""} ${ep.sizeText ? `<span class="badge">Size: ${escapeHtml(ep.sizeText)}</span>` : ""}</div>
-          ${ep.overview ? `<div class="row-sub episode-overview">${escapeHtml(ep.overview)}</div>` : ""}
+          ${ep.overview ? `<div class="episode-overview-wrap"><div class="row-sub episode-overview">${escapeHtml(ep.overview)}</div><button type="button" class="episode-more-btn" onclick="event.stopPropagation(); openEpisodePreview(${ep.idx})" onkeydown="event.stopPropagation()">...more</button></div>` : ""}
           ${ep.sub ? `<div class="row-sub episode-meta-line">${escapeHtml(ep.sub)}</div>` : ""}
         </div>
       </div>
