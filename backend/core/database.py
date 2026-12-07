@@ -11,8 +11,14 @@ DB_PATH = os.environ.get(
 
 @contextmanager
 def get_db():
+    db_dir = os.path.dirname(os.path.abspath(DB_PATH))
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=15000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
     try:
         yield conn
         conn.commit()
@@ -283,6 +289,20 @@ def set_setting(key: str, value: str, owner_key: str = "global"):
         else:
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, str(value)),
+            )
+
+
+def set_setting_if_absent(key: str, value: str, owner_key: str = "global") -> None:
+    with get_db() as conn:
+        if owner_key != "global":
+            conn.execute(
+                "INSERT OR IGNORE INTO user_settings (owner_key, key, value) VALUES (?, ?, ?)",
+                (owner_key, key, str(value)),
+            )
+        else:
+            conn.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
                 (key, str(value)),
             )
 

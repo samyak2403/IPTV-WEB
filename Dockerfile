@@ -1,8 +1,8 @@
 FROM python:3.11-slim
 
-# Install Node.js 18+ for executing Vega JavaScript provider extensions server-side
-RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && \
-    curl -fsSL https://deb.nodesource.com/setup_18.x | bash - && \
+# Install Node.js 20 LTS (for Vega JavaScript extensions) and ffmpeg (for MKV/ZIP transcode)
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates ffmpeg && \
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
     apt-get install -y --no-install-recommends nodejs && \
     rm -rf /var/lib/apt/lists/*
 
@@ -12,4 +12,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 EXPOSE 5000
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "4", "--timeout", "60", "app:app"]
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 12 --timeout 180 --graceful-timeout 30 app:app"]

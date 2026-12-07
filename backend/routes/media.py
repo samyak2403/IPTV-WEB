@@ -91,16 +91,22 @@ def api_proxy():
     target_url, req_headers, raw_hdr_dict, used_token = resolved
     if "Range" in request.headers:
         req_headers["Range"] = request.headers["Range"]
+    req_headers.setdefault("Accept-Encoding", "identity")
 
     try:
         upstream = _proxy_session.request(
-            request.method, target_url, headers=req_headers, stream=True, timeout=20, allow_redirects=True
+            request.method, target_url, headers=req_headers, stream=True, timeout=(15, 60), allow_redirects=True
         )
     except Exception as exc:
         return jsonify({"error": f"Upstream fetch failed: {exc}"}), 502
 
     ct = upstream.headers.get("Content-Type", "application/octet-stream")
-    is_hls = "mpegurl" in ct.lower() or target_url.lower().split("?")[0].endswith(".m3u8")
+    final_low_url = (upstream.url or target_url).lower().split("?")[0]
+    is_hls = (
+        "mpegurl" in ct.lower()
+        or target_url.lower().split("?")[0].endswith(".m3u8")
+        or final_low_url.endswith(".m3u8")
+    )
 
     if request.method == "HEAD":
         excluded = {"transfer-encoding", "connection", "content-encoding", "content-disposition"}
@@ -110,8 +116,10 @@ def api_proxy():
         return Response(status=upstream.status_code, headers=rh)
 
     if is_hls and upstream.ok:
+        upstream.encoding = upstream.encoding or "utf-8"
         text = upstream.text
         base_url = upstream.url
+        upstream.close()
         raw_hdrs = request.args.get("headers")
         hdr_param = f"&headers={urllib.parse.quote(raw_hdrs)}" if raw_hdrs else ""
 
@@ -142,6 +150,8 @@ def api_proxy():
         )
 
     excluded = {"transfer-encoding", "connection", "content-encoding", "content-disposition"}
+    if upstream.headers.get("Content-Encoding"):
+        excluded.add("content-length")
     resp_headers = {k: v for k, v in upstream.headers.items() if k.lower() not in excluded}
     resp_headers["Access-Control-Allow-Origin"] = "*"
     low_url = (upstream.url or target_url).lower().split("?")[0]
@@ -207,9 +217,12 @@ def api_download():
 
     raw_name = (request.args.get("filename") or "video").strip()
     safe_base = _sanitize_filename(raw_name, "video")
+    if "Range" in request.headers:
+        req_headers["Range"] = request.headers["Range"]
+    req_headers.setdefault("Accept-Encoding", "identity")
 
     try:
-        upstream = _proxy_session.get(target_url, headers=req_headers, stream=True, timeout=25, allow_redirects=True)
+        upstream = _proxy_session.get(target_url, headers=req_headers, stream=True, timeout=(15, 60), allow_redirects=True)
     except Exception as exc:
         return jsonify({"error": f"Download failed: {exc}"}), 502
 
@@ -242,10 +255,13 @@ def api_download():
     resp_headers = {
         "Content-Type": upstream.headers.get("Content-Type", "application/octet-stream"),
         "Content-Disposition": _content_disposition_attachment(filename, "video"),
+        "Accept-Ranges": upstream.headers.get("Accept-Ranges", "bytes"),
         "Access-Control-Allow-Origin": "*",
     }
-    if upstream.headers.get("Content-Length"):
+    if upstream.headers.get("Content-Length") and not upstream.headers.get("Content-Encoding"):
         resp_headers["Content-Length"] = upstream.headers["Content-Length"]
+    if upstream.headers.get("Content-Range"):
+        resp_headers["Content-Range"] = upstream.headers["Content-Range"]
 
     def generate():
         try:

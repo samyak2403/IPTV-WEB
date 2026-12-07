@@ -1,6 +1,7 @@
 import os
 import secrets
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from backend.analytics import visitor_tracker
 from backend.auth import asset_guard, security
@@ -17,12 +18,13 @@ def _get_or_create_secret_key() -> str:
     if saved:
         return saved
     generated = secrets.token_hex(32)
-    database.set_setting("flask_secret_key", generated)
-    return generated
+    database.set_setting_if_absent("flask_secret_key", generated)
+    return database.get_setting("flask_secret_key", generated)
 
 
 def create_app() -> Flask:
     app = Flask(__name__, template_folder="templates", static_folder="static")
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     database.init_db()
     security.ensure_default_admin()
 

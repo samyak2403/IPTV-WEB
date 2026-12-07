@@ -1,5 +1,4 @@
 import os
-import shutil
 from flask import Blueprint, jsonify, request
 
 from backend.auth import security
@@ -15,7 +14,7 @@ def api_health():
         "status": "ok",
         "app": "IPTVMine Pro Web",
         "version": "2.5.6-flask",
-        "node_available": bool(shutil.which("node")),
+        "node_available": bool(vega_runner.find_node_binary()),
     })
 
 

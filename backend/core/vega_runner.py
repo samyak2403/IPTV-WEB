@@ -333,15 +333,12 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 _LOCAL_NODE_DIR = os.path.join(_PROJECT_ROOT, ".node_runtime")
 
 
-def _find_or_install_node() -> str | None:
-    """Find system Node.js 18+ or auto-download portable Node.js 20 into .node_runtime/ (works on Python-only hosts like bot-hosting.cloud without root)."""
-    # 1. Check PATH and cached local runtime
+def find_node_binary() -> str | None:
+    """Return an existing Node.js binary path without triggering a network download."""
     local_bin = os.path.join(_LOCAL_NODE_DIR, "bin", "node")
     for candidate in (shutil.which("node"), local_bin, "/usr/bin/node", "/usr/local/bin/node"):
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
-
-    # 2. Check optional pip nodejs-bin package if installed
     try:
         import nodejs_bin  # type: ignore
         nb = getattr(nodejs_bin, "node_path", None)
@@ -349,6 +346,15 @@ def _find_or_install_node() -> str | None:
             return str(nb)
     except Exception:
         pass
+    return None
+
+
+def _find_or_install_node() -> str | None:
+    """Find system Node.js 18+ or auto-download portable Node.js 20 into .node_runtime/ (works on Python-only hosts like bot-hosting.cloud without root)."""
+    existing = find_node_binary()
+    if existing:
+        return existing
+    local_bin = os.path.join(_LOCAL_NODE_DIR, "bin", "node")
 
     # 3. Auto-download portable Linux Node.js 20 LTS (no sudo required)
     if platform.system().lower() != "linux":
@@ -612,12 +618,15 @@ def resolve_with_auto_fallback(
     """
     tried = []
     last_resort = None
+    deadline = time.monotonic() + 45.0
     prefer_h264 = database.get_setting("prefer_h264", "true").lower() == "true"
     is_series = str(media_type or "").lower() == "series"
     target_ep_num = _extract_episode_number(item_title) if is_series else None
 
     def try_resolve(scraper: str, target_link: str, t_type: str, srv_title: str, is_fb: bool) -> dict | None:
         nonlocal last_resort
+        if time.monotonic() >= deadline and last_resort is not None:
+            return None
         try:
             raw = get_streams(repo_url, scraper, target_link, t_type, probe=False)
             if not raw:
@@ -648,6 +657,8 @@ def resolve_with_auto_fallback(
         if max_servers:
             link_list = link_list[:max_servers]
         for server in link_list:
+            if time.monotonic() >= deadline:
+                break
             srv_label = server.get("title") or "Fallback Server"
             if is_series:
                 dls = server.get("directLinks") or []
@@ -691,6 +702,8 @@ def resolve_with_auto_fallback(
         priority = ["vega", "drive", "moviesmod", "uhdmovies", "hdhub", "hdhub4u", "topmovies", "1cinevood", "katmovie", "multi", "movieboxweb"]
         installed.sort(key=lambda s: priority.index(s.lower()) if s.lower() in priority else len(priority))
         for alt_scraper in installed[:4]:
+            if time.monotonic() >= deadline:
+                break
             try:
                 posts = search_posts(repo_url, alt_scraper, search_title, 1, owner_key=owner_key)
                 post = _pick_best_search_post(posts, search_title)

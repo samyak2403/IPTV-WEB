@@ -1,14 +1,12 @@
+import base64
+import hashlib
+import hmac
 import os
-import re
 import secrets
-import threading
 import time
-from flask import request
+from flask import current_app, request
 
-_lock = threading.Lock()
-_tokens: dict[str, float] = {}  # token -> expires_at
-_TOKEN_TTL = 60.0
-_MAX_TOKENS = 400
+_TOKEN_TTL = 120.0
 _cached_bundle: tuple[float, str] | None = None
 
 _JS_PARTS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "js")
@@ -20,23 +18,34 @@ _JS_PART_FILES = (
 )
 
 
+def _get_signing_key() -> bytes:
+    try:
+        key = current_app.secret_key
+        if isinstance(key, bytes):
+            return key
+        if key:
+            return str(key).encode("utf-8")
+    except RuntimeError:
+        pass
+    from backend.auth import stream_guard
+    return stream_guard._get_secret()
+
+
+def _sign_payload(payload: str) -> str:
+    mac_key = hashlib.sha256(_get_signing_key() + b"|js-asset").digest()
+    sig = hmac.new(mac_key, payload.encode("ascii"), hashlib.sha256).digest()[:16]
+    return base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+
+
 def issue_js_token() -> str:
-    now = time.time()
-    tok = secrets.token_urlsafe(24)
-    with _lock:
-        # Prune expired tokens
-        if len(_tokens) >= _MAX_TOKENS:
-            expired = [k for k, exp in _tokens.items() if now > exp]
-            for k in expired:
-                _tokens.pop(k, None)
-            while len(_tokens) >= _MAX_TOKENS:
-                _tokens.pop(next(iter(_tokens)), None)
-        _tokens[tok] = now + _TOKEN_TTL
-    return tok
+    exp = int(time.time() + _TOKEN_TTL)
+    nonce = secrets.token_urlsafe(12)
+    payload = f"{exp}.{nonce}"
+    return f"{payload}.{_sign_payload(payload)}"
 
 
 def consume_js_token(token: str) -> bool:
-    """Validate and consume a one-time script token, blocking direct tab navigation and external fetches."""
+    """Validate a signed short-lived script token, blocking direct tab navigation and external fetches."""
     dest = (request.headers.get("Sec-Fetch-Dest") or "").lower()
     site = (request.headers.get("Sec-Fetch-Site") or "").lower()
     # Block direct address-bar navigation (Sec-Fetch-Dest: document) and cross-site fetches
@@ -51,10 +60,16 @@ def consume_js_token(token: str) -> bool:
         if not ref or (host and host not in ref):
             return False
 
-    now = time.time()
-    with _lock:
-        exp = _tokens.pop(token, None)
-    return exp is not None and now <= exp
+    parts = str(token or "").strip().split(".")
+    if len(parts) != 3:
+        return False
+    exp_str, nonce, sig = parts
+    if not exp_str.isdigit() or not nonce or not sig:
+        return False
+    if time.time() > int(exp_str):
+        return False
+    expected = _sign_payload(f"{exp_str}.{nonce}")
+    return hmac.compare_digest(sig, expected)
 
 
 def get_protected_js() -> str:
