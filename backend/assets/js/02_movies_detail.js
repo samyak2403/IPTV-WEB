@@ -633,6 +633,10 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
   const sMatch = String(seasonLabel || "").match(/season\s*0*(\d+)|s0*(\d+)/i);
   const seasonNum = sMatch ? Number(sMatch[1] || sMatch[2]) : null;
   const showTitle = state.currentDetail?.displayTitle || cleanText(meta.title || state.currentDetail?.title || "");
+  const perEpM = String(seasonLabel || "").match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB)\s*(?:\/|\bper\b)\s*(?:ep|episode|e)\b/i);
+  const perEpSizeHint = perEpM ? `${perEpM[1]} ${perEpM[2].toUpperCase()}` : "";
+  const seasonQMatch = String(seasonLabel || "").match(/\b(2160p|4K|1080p|720p|480p|360p)\b/i);
+  const seasonRes = seasonQMatch ? seasonQMatch[1].toUpperCase().replace("P", "p") : "";
 
   const normalized = episodes.map((ep, i) => {
     const rawTitle = cleanText(ep.title || `Episode ${i + 1}`);
@@ -641,7 +645,9 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
     const displayTitle = _cleanEpisodeDisplayTitle(rawTitle, epNum, official?.title || "");
     const thumb = official?.thumbnail || (fallbackShots.length ? fallbackShots[i % fallbackShots.length] : fallbackBackdrop);
     const qMeta = _parseQualityMeta(rawTitle, ep.quality || "");
-    const sizeText = _formatMirrorSize(ep, qMeta.sizeHint);
+    const sizeText = _formatMirrorSize(ep, qMeta.sizeHint || perEpSizeHint);
+    const epResMatch = rawTitle.match(/\b(2160p|4K|1080p|720p|480p|360p)\b/i);
+    const epQuality = cleanText(ep.quality || "") || (epResMatch ? epResMatch[1].toUpperCase().replace("P", "p") : seasonRes);
     const seasonText = cleanText(seasonLabel || "").replace(/\s*\(\d+\s*episodes\)/i, "").trim();
     return {
       epNum,
@@ -653,6 +659,7 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
       link: ep.link,
       size: ep.size || ep.size_bytes || 0,
       sizeText,
+      quality: epQuality,
       type: ep.type || "series",
       sub: seasonText,
       fullTitle: `${showTitle} - ${displayTitle}`,
@@ -665,6 +672,7 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
   state.episodeQueue = state.currentDetailEpisodes.map((ep) => ({
     link: ep.link,
     title: ep.fullTitle,
+    sizeText: ep.sizeText || "",
     type: ep.type,
   }));
   const countEl = document.getElementById("detailEpisodeCount");
@@ -699,7 +707,7 @@ function filterDetailEpisodes() {
           <span class="episode-thumb-play" aria-hidden="true">${ICON_PLAY}</span>
         </div>
         <div class="row-info episode-info">
-          <div class="row-title">${escapeHtml(ep.title)} ${ep.sizeText ? `<span class="badge">Size: ${escapeHtml(ep.sizeText)}</span>` : ""}</div>
+          <div class="row-title">${escapeHtml(ep.title)} ${ep.quality ? `<span class="badge">${escapeHtml(ep.quality)}</span>` : ""} ${ep.sizeText ? `<span class="badge">Size: ${escapeHtml(ep.sizeText)}</span>` : ""}</div>
           ${ep.overview ? `<div class="row-sub episode-overview">${escapeHtml(ep.overview)}</div>` : ""}
           ${ep.sub ? `<div class="row-sub episode-meta-line">${escapeHtml(ep.sub)}</div>` : ""}
         </div>
@@ -825,15 +833,18 @@ async function loadServerEpisodes(serverIdx, fallbackDirectLinks = []) {
         });
     const realEps = (episodes || [])
       .filter((ep) => ep && (ep.link || (ep.directLinks && ep.directLinks[0]?.link)))
-      .map((ep, i) => ({
-        title: ep.title || `Episode ${i + 1}`,
-        link: ep.link || ep.directLinks?.[0]?.link || "",
-        size: ep.size || 0,
-        size_bytes: ep.size_bytes || 0,
-        size_hint: ep.size_hint || "",
-        quality: ep.quality || "",
-        type: "series",
-      }));
+      .map((ep, i) => {
+        const dl0 = ep.directLinks?.[0] || {};
+        return {
+          title: ep.title || dl0.title || `Episode ${i + 1}`,
+          link: ep.link || dl0.link || "",
+          size: ep.size || dl0.size || 0,
+          size_bytes: ep.size_bytes || dl0.size_bytes || 0,
+          size_hint: ep.size_hint || dl0.size_hint || "",
+          quality: ep.quality || dl0.quality || "",
+          type: ep.type || dl0.type || "series",
+        };
+      });
     if (realEps.length) {
       renderEpisodeRows(realEps, srv.title || "");
     } else if (fallbackDirectLinks && fallbackDirectLinks.length) {

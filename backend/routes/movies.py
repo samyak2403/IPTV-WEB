@@ -230,7 +230,7 @@ def api_movies_resolve_stream():
     return jsonify(result)
 
 
-def _search_vod_extensions(raw_q: str, owner: str, max_scrapers: int = 3) -> list[dict]:
+def _search_vod_extensions(raw_q: str, owner: str, max_scrapers: int = 12) -> list[dict]:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     matched_movies = []
@@ -297,7 +297,7 @@ def api_global_search():
     hist = [h for h in database.list_watch_history(limit=50, owner_key=owner) if q in h["title"].lower()]
     bms = [b for b in database.list_bookmarks(owner_key=owner) if q in b["title"].lower()]
     return jsonify({
-        "movies": matched_movies[:30],
+        "movies": matched_movies[:120],
         "channels": matched_channels[:40],
         "videos": videos[:20],
         "history": hist[:20],

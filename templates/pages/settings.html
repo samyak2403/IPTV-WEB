@@ -2,88 +2,139 @@
         <section class="tab-panel" id="tab-settings">
           <h1>Settings</h1>
 
-          <!-- Providers Card -->
-          <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h2>Manage Providers</h2>
-                <p class="muted">Add IPTV M3U playlists, Vega Movies repos, or direct video URLs.</p>
+          <!-- Watch History & Bookmarks Card -->
+          <div class="settings-card apple-settings-card">
+            <div class="card-head apple-settings-head" style="margin-bottom:10px;">
+              <div class="apple-head-left">
+                <span class="apple-setting-icon apple-icon-amber" aria-hidden="true">
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                </span>
+                <div>
+                  <h2>History &amp; Bookmarks</h2>
+                  <p class="muted" id="settingsHistoryMeta">View your watched titles and saved bookmarks.</p>
+                </div>
               </div>
-              <button class="primary-btn" onclick="openAddProviderModal()">+ Add</button>
             </div>
-            <div id="providersList" class="stack-list"></div>
-          </div>
-
-          <!-- Extensions Manager Card -->
-          <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h2>Extensions Manager</h2>
-                <p class="muted">Install or remove Vega movie/series scraper extensions.</p>
-              </div>
-              <button class="ghost-btn" onclick="loadExtensions(true)">Reload</button>
+            <div class="apple-inset-list">
+              <button type="button" class="apple-inset-row apple-inset-action" onclick="navigate('history')">
+                <div class="row-info">
+                  <div class="row-title">Open Watch History</div>
+                  <div class="row-sub">Continue watching, filter movies/series, and manage bookmarks</div>
+                </div>
+                <span class="apple-row-trailing">
+                  <span class="apple-action-label accent">View History</span>
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                </span>
+              </button>
             </div>
-            <div class="tabs-mini">
-              <button class="mini-tab active" id="extTabInstalled" onclick="switchExtTab('installed')">Installed</button>
-              <button class="mini-tab" id="extTabAvailable" onclick="switchExtTab('available')">Available</button>
-            </div>
-            <div id="extensionsList" class="stack-list"></div>
           </div>
 
           <!-- DNS over HTTPS Card -->
-          <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h2>DNS over HTTPS (DoH)</h2>
-                <p class="muted" id="dnsStatusText">Checking active resolver...</p>
+          <div class="settings-card apple-settings-card">
+            <div class="card-head apple-settings-head">
+              <div class="apple-head-left">
+                <span class="apple-setting-icon apple-icon-blue" aria-hidden="true">
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </span>
+                <div>
+                  <h2>DNS over HTTPS (DoH)</h2>
+                  <p class="apple-status-line" id="dnsStatusText" data-status="testing">Checking active resolver...</p>
+                </div>
               </div>
-              <button class="ghost-btn" onclick="testActiveDns()">Test DNS</button>
+              <button type="button" class="ghost-btn apple-pill-btn" onclick="testActiveDns()">Test DNS</button>
             </div>
-            <div id="dnsModesList" class="stack-list"></div>
-            <div class="custom-doh-row" id="customDohRow" style="display:none;">
+            <div id="dnsModesList" class="apple-inset-list"></div>
+            <div class="custom-doh-row apple-custom-doh" id="customDohRow" style="display:none;">
               <input type="url" id="customDohInput" class="text-input" placeholder="https://dns.example.com/dns-query" />
-              <button class="primary-btn" onclick="saveCustomDoh()">Save URL</button>
+              <button type="button" class="primary-btn apple-pill-btn" onclick="saveCustomDoh()">Save URL</button>
             </div>
           </div>
 
           <!-- Backup & Sync Card -->
-          <div class="settings-card">
-            <div class="card-head">
-              <div>
-                <h2>Backup &amp; Restore</h2>
-                <p class="muted">Export your providers, favorites, and settings as JSON or restore on another device.</p>
+          <div class="settings-card apple-settings-card">
+            <div class="card-head apple-settings-head">
+              <div class="apple-head-left">
+                <span class="apple-setting-icon apple-icon-teal" aria-hidden="true">
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </span>
+                <div>
+                  <h2>Backup &amp; Restore</h2>
+                  <p class="muted">Export your providers, favorites, and settings or restore from JSON.</p>
+                </div>
               </div>
-              <div class="row-actions">
-                <button class="ghost-btn" onclick="exportBackup()">Export JSON</button>
-                <label class="primary-btn" style="cursor:pointer;">
-                  Import JSON
-                  <input type="file" id="importBackupInput" accept=".json" style="display:none;" onchange="importBackupFile(this)" />
-                </label>
-              </div>
+            </div>
+            <div class="apple-inset-list">
+              <button type="button" class="apple-inset-row apple-inset-action" onclick="exportBackup()">
+                <div class="row-info">
+                  <div class="row-title">Export Backup</div>
+                  <div class="row-sub">Download providers, favorites, and preferences as a JSON file</div>
+                </div>
+                <span class="apple-row-trailing">
+                  <span class="apple-action-label">Export JSON</span>
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                </span>
+              </button>
+              <label class="apple-inset-row apple-inset-action" for="importBackupInput">
+                <div class="row-info">
+                  <div class="row-title">Restore Backup</div>
+                  <div class="row-sub">Import a previously saved IPTVMine Pro JSON backup</div>
+                </div>
+                <span class="apple-row-trailing">
+                  <span class="apple-action-label accent">Import JSON</span>
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                </span>
+                <input type="file" id="importBackupInput" accept=".json" style="display:none;" onchange="importBackupFile(this)" />
+              </label>
             </div>
           </div>
 
           <!-- Playback & Appearance Card -->
-          <div class="settings-card">
-            <h2>Playback &amp; Appearance</h2>
-            <div class="setting-row">
-              <div>
-                <strong>Device Layout Mode</strong>
-                <p class="muted">Choose Auto (responsive), Android / Mobile, Desktop, or Smart TV (10ft) interface.</p>
+          <div class="settings-card apple-settings-card">
+            <div class="card-head apple-settings-head">
+              <div class="apple-head-left">
+                <span class="apple-setting-icon apple-icon-indigo" aria-hidden="true">
+                  <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                </span>
+                <div>
+                  <h2>Playback &amp; Appearance</h2>
+                  <p class="muted">Tune theme, device layout, and video codec preference.</p>
+                </div>
               </div>
-              <select id="deviceModeSelect" class="text-input" style="width:auto;min-width:170px;" onchange="setDeviceMode(this.value)">
-                <option value="auto">Auto (Responsive)</option>
-                <option value="android">Android / Mobile</option>
-                <option value="desktop">Desktop</option>
-                <option value="tv">Smart TV (10ft)</option>
-              </select>
             </div>
-            <div class="setting-row">
-              <div>
-                <strong>Prefer H.264 (8-bit) over 10-bit HEVC</strong>
-                <p class="muted">Recommended for Smart TVs and browsers without 10-bit HEVC hardware decoding.</p>
+            <div class="apple-inset-list">
+              <div class="apple-inset-row apple-control-row">
+                <div class="row-info">
+                  <div class="row-title">Theme</div>
+                  <div class="row-sub">Adapts surface contrast and translucency</div>
+                </div>
+                <div class="apple-segmented" role="group" aria-label="Theme">
+                  <button type="button" class="apple-seg-btn" data-theme-opt="amoled" onclick="setTheme('amoled')">AMOLED</button>
+                  <button type="button" class="apple-seg-btn" data-theme-opt="dark" onclick="setTheme('dark')">Dark</button>
+                  <button type="button" class="apple-seg-btn" data-theme-opt="light" onclick="setTheme('light')">Light</button>
+                </div>
               </div>
-              <input type="checkbox" id="preferH264Toggle" onchange="savePlaybackPref()" />
+              <div class="apple-inset-row apple-control-row">
+                <div class="row-info">
+                  <div class="row-title">Device Layout Mode</div>
+                  <div class="row-sub">Auto, Mobile, Desktop, or 10ft Smart TV</div>
+                </div>
+                <div class="apple-segmented" role="group" aria-label="Device Layout Mode">
+                  <button type="button" class="apple-seg-btn" data-mode-opt="auto" onclick="setDeviceMode('auto')">Auto</button>
+                  <button type="button" class="apple-seg-btn" data-mode-opt="android" onclick="setDeviceMode('android')">Mobile</button>
+                  <button type="button" class="apple-seg-btn" data-mode-opt="desktop" onclick="setDeviceMode('desktop')">Desktop</button>
+                  <button type="button" class="apple-seg-btn" data-mode-opt="tv" onclick="setDeviceMode('tv')">TV</button>
+                </div>
+              </div>
+              <label class="apple-inset-row apple-control-row" for="preferH264Toggle" style="cursor:pointer;">
+                <div class="row-info">
+                  <div class="row-title">Prefer H.264 (8-bit) over 10-bit HEVC</div>
+                  <div class="row-sub">Recommended for Smart TVs and browsers without 10-bit HEVC decoding</div>
+                </div>
+                <span class="apple-switch">
+                  <input type="checkbox" id="preferH264Toggle" onchange="savePlaybackPref()" />
+                  <span class="apple-switch-track"><span class="apple-switch-thumb"></span></span>
+                </span>
+              </label>
             </div>
           </div>
 

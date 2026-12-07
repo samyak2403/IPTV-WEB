@@ -38,38 +38,92 @@ function closeGlobalSearch() {
   if (state.currentTab === "search") navigate(state.previousTab || "home", true);
 }
 
+const SEARCH_EMPTY_HTML = `<div class="search-empty-stage">
+  <svg class="search-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+  <h2>Search all providers</h2>
+  <p class="muted">Results from every installed provider show up here, one row per provider.</p>
+</div>`;
+
 let globalSearchTimer = null;
 let globalSearchSeq = 0;
+let _lastSearchView = { query: "", byProvider: new Map(), extraHtml: "" };
+
+function _renderSearchProviderCards(items, providerName) {
+  return items
+    .map((m, idx) =>
+      renderPosterCard(
+        { title: m.title, image: m.image, link: m.link },
+        m.provider_url,
+        m.scraper_value,
+        { categoryTitle: "", sourceView: "search", index: idx }
+      )
+    )
+    .join("");
+}
+
+function renderAllSearchResults() {
+  const out = document.getElementById("globalSearchResults");
+  if (!out) return;
+  const rowsHtml = [];
+  for (const [providerName, items] of _lastSearchView.byProvider.entries()) {
+    rowsHtml.push(`<div class="search-provider-row">
+      <div class="search-provider-head-bar">
+        <div class="search-provider-head-left">
+          <h2 class="search-provider-title" style="margin:0;">${escapeHtml(providerName)}</h2>
+          <span class="search-provider-count">${items.length}</span>
+        </div>
+        <button type="button" class="search-view-all-btn" onclick='openSearchProviderResults(${safeJsonAttr(providerName)})'>
+          <span>View All</span>
+          <span class="search-provider-arrow" aria-hidden="true"><svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+        </button>
+      </div>
+      <div class="search-poster-row">${_renderSearchProviderCards(items, providerName)}</div>
+    </div>`);
+  }
+  const combined = rowsHtml.join("") + _lastSearchView.extraHtml;
+  out.innerHTML = combined || `<div class="empty-state">No matches found for "${escapeHtml(_lastSearchView.query)}".</div>`;
+}
+
+function openSearchProviderResults(providerName) {
+  const out = document.getElementById("globalSearchResults");
+  const items = _lastSearchView.byProvider.get(providerName);
+  if (!out || !items) return;
+  out.innerHTML = `
+    <div class="search-provider-detail-bar">
+      <button type="button" class="ghost-btn" onclick="renderAllSearchResults()">
+        <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        <span>Back</span>
+      </button>
+      <h2 class="sub-heading" style="margin:0;">${escapeHtml(providerName)}</h2>
+      <span class="badge">${items.length} ${items.length === 1 ? "result" : "results"}</span>
+    </div>
+    <div class="poster-grid poster-grid-portal">${_renderSearchProviderCards(items, providerName)}</div>`;
+}
+
 function runGlobalSearch(immediate = false) {
   clearTimeout(globalSearchTimer);
   const q = document.getElementById("globalSearchInput").value.trim();
   const out = document.getElementById("globalSearchResults");
   if (!q) {
-    out.innerHTML = `<div class="empty-state">Type to search across movies, series, Live TV channels, and saved items.</div>`;
+    _lastSearchView = { query: "", byProvider: new Map(), extraHtml: "" };
+    out.innerHTML = SEARCH_EMPTY_HTML;
     return;
   }
-  out.innerHTML = `<div class="empty-state">Searching movies, series &amp; channels for "${escapeHtml(q)}"...</div>`;
+  out.innerHTML = `<div class="empty-state">Searching all installed providers for "${escapeHtml(q)}"...</div>`;
   const delay = immediate ? 0 : 350;
   const seq = ++globalSearchSeq;
   globalSearchTimer = setTimeout(async () => {
     try {
       const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
       if (seq !== globalSearchSeq) return;
+      const byProvider = new Map();
+      const movies = data.movies || [];
+      movies.forEach((m) => {
+        const key = cleanText(m.scraper_name || m.scraper_value || "Movies");
+        if (!byProvider.has(key)) byProvider.set(key, []);
+        byProvider.get(key).push(m);
+      });
       const blocks = [];
-      const movies = (data.movies || []).slice(0, 24);
-      if (movies.length) {
-        blocks.push(`<h2 class="sub-heading">Movies &amp; Series (${movies.length})</h2>
-          <div class="poster-grid poster-grid-portal">${movies
-            .map((m, idx) =>
-              renderPosterCard(
-                { title: m.title, image: m.image, link: m.link },
-                m.provider_url,
-                m.scraper_value,
-                { categoryTitle: m.scraper_name || m.scraper_value || "", sourceView: "search", index: idx }
-              )
-            )
-            .join("")}</div>`);
-      }
       const channels = (data.channels || []).slice(0, 12);
       if (channels.length) {
         blocks.push(`<h2 class="sub-heading">Live TV Channels (${channels.length})</h2>
@@ -114,7 +168,8 @@ function runGlobalSearch(immediate = false) {
             </div>`)
             .join("")}</div>`);
       }
-      out.innerHTML = blocks.length ? blocks.join("") : `<div class="empty-state">No matches found for "${escapeHtml(q)}".</div>`;
+      _lastSearchView = { query: q, byProvider, extraHtml: blocks.join("") };
+      renderAllSearchResults();
     } catch (err) {
       if (seq !== globalSearchSeq) return;
       out.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
@@ -886,7 +941,7 @@ function togglePlayerEpisodesDrawer() {
   if (show) {
     list.innerHTML = (state.episodeQueue || [])
       .map((ep, i) => `<div class="list-row ${i === state.episodeIndex ? "active-ep-row" : ""}" onclick="playQueuedEpisode(${i})">
-        <div class="row-info"><div class="row-title">${escapeHtml(ep.title)}</div></div>
+        <div class="row-info"><div class="row-title">${escapeHtml(ep.title)} ${ep.sizeText ? `<span class="badge">Size: ${escapeHtml(ep.sizeText)}</span>` : ""}</div></div>
         <button class="primary-btn">${i === state.episodeIndex ? "Playing" : "Play"}</button>
       </div>`)
       .join("");

@@ -265,13 +265,13 @@ function navigate(tab, pushUrl = true) {
     } catch {}
     safeTab = "home";
   }
-  if (state.currentTab && state.currentTab !== "detail" && state.currentTab !== "search" && state.currentTab !== "person") {
+  if (state.currentTab && state.currentTab !== "detail" && state.currentTab !== "person") {
     uiCache.scrollByTab[state.currentTab] = window.scrollY || 0;
-    if (safeTab === "detail" || safeTab === "search") state.previousTab = state.currentTab;
+    if (safeTab === "detail") state.previousTab = state.currentTab;
   }
   state.currentTab = safeTab;
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${safeTab}`));
-  const activeNavTab = (safeTab === "detail" || safeTab === "search" || safeTab === "person") ? (state.previousTab || "home") : safeTab;
+  const activeNavTab = (safeTab === "detail" || safeTab === "person") ? (state.previousTab || "home") : safeTab;
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === activeNavTab));
 
   const routeInfo = TAB_ROUTES[safeTab];
@@ -303,14 +303,29 @@ window.addEventListener("popstate", (e) => {
 function applyTheme(theme) {
   const t = THEMES.includes(theme) ? theme : "amoled";
   document.documentElement.setAttribute("data-theme", t);
-  document.getElementById("themeBtn").textContent = t.toUpperCase();
+  const btn = document.getElementById("themeBtn");
+  if (btn) btn.textContent = t.toUpperCase();
+  const sel = document.getElementById("themeSelect");
+  if (sel) sel.value = t;
+  document.querySelectorAll("[data-theme-opt]").forEach((el) => {
+    const active = el.dataset.themeOpt === t;
+    el.classList.toggle("is-active", active);
+    el.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  state.settings.theme = t;
+  return t;
+}
+
+async function setTheme(theme, silent = false) {
+  const t = applyTheme(theme);
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ theme: t }) }).catch(() => {});
+  if (!silent) showToast(`Theme: ${t.toUpperCase()}`);
 }
 
 async function cycleTheme() {
   const cur = document.documentElement.getAttribute("data-theme") || "amoled";
   const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
-  applyTheme(next);
-  await api("/api/settings", { method: "POST", body: JSON.stringify({ theme: next }) }).catch(() => {});
+  await setTheme(next, true);
 }
 
 function normalizeDeviceMode(mode) {
@@ -328,6 +343,11 @@ function applyDeviceMode(mode) {
   if (btn) btn.textContent = DEVICE_MODE_LABELS[m] || "Auto";
   const sel = document.getElementById("deviceModeSelect");
   if (sel) sel.value = m;
+  document.querySelectorAll("[data-mode-opt]").forEach((el) => {
+    const active = el.dataset.modeOpt === m;
+    el.classList.toggle("is-active", active);
+    el.setAttribute("aria-pressed", active ? "true" : "false");
+  });
   state.settings.tv_mode = m;
   try { localStorage.setItem("iptvmine_device_mode", m); } catch {}
   return m;
@@ -366,15 +386,20 @@ async function loadHome(force = false) {
     const [stats, histData, favData] = await Promise.all([api("/api/stats"), api("/api/history"), api("/api/favorites")]);
     state.favoriteUrls = new Set((favData.favorites || []).map((f) => f.url));
     document.getElementById("homeStats").innerHTML = `
-      <div class="stat-card"><div class="stat-value">${stats.providers}</div><div class="stat-label">Active Providers</div></div>
       <div class="stat-card"><div class="stat-value">${stats.favorites}</div><div class="stat-label">Favorite Channels</div></div>
-      <div class="stat-card"><div class="stat-value">${stats.history}</div><div class="stat-label">Watched Titles</div></div>
-      <div class="stat-card"><div class="stat-value">${stats.bookmarks}</div><div class="stat-label">Bookmarks</div></div>`;
+      <div class="stat-card stat-card-link" role="button" tabindex="0" onclick="navigate('history')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('history');}"><div class="stat-value">${stats.history}</div><div class="stat-label">Watched Titles</div></div>
+      <div class="stat-card stat-card-link" role="button" tabindex="0" onclick="navigate('history')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigate('history');}"><div class="stat-value">${stats.bookmarks}</div><div class="stat-label">Bookmarks</div></div>`;
 
     const cwEl = document.getElementById("homeContinueWatching");
     const cwItems = (histData.history || []).slice(0, 6);
     cwEl.innerHTML = cwItems.length
-      ? `<h2 class="sub-heading">Continue Watching</h2><div class="history-grid">${cwItems.map(renderHistoryCard).join("")}</div>`
+      ? `<div class="search-provider-head-bar" style="margin-top:4px;">
+          <h2 class="sub-heading" style="margin:0;cursor:pointer;" onclick="navigate('history')">Continue Watching</h2>
+          <button type="button" class="search-view-all-btn" onclick="navigate('history')">
+            <span>History</span>
+            <span class="search-provider-arrow" aria-hidden="true"><svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>
+          </button>
+        </div><div class="history-grid">${cwItems.map(renderHistoryCard).join("")}</div>`
       : "";
 
     const favEl = document.getElementById("homeFavorites");

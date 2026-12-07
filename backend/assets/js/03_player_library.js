@@ -304,40 +304,26 @@ async function clearAllHistory() {
 // ── Settings Tab (Providers, Extensions, DNS) ───────────────────────────────
 
 async function loadSettingsTab() {
-  await Promise.all([loadProviders(), loadExtensions(), loadDnsSettings()]);
-  const { settings } = await api("/api/settings");
-  state.settings = settings;
-  applyDeviceMode(settings.tv_mode || "auto");
-  document.getElementById("preferH264Toggle").checked = settings.prefer_h264 !== "false";
+  const [, , stats] = await Promise.all([
+    loadDnsSettings(),
+    api("/api/settings").then(({ settings }) => {
+      state.settings = settings;
+      applyTheme(settings.theme || "amoled");
+      applyDeviceMode(settings.tv_mode || "auto");
+      document.getElementById("preferH264Toggle").checked = settings.prefer_h264 !== "false";
+    }),
+    api("/api/stats").catch(() => null),
+  ]);
+  const histMetaEl = document.getElementById("settingsHistoryMeta");
+  if (histMetaEl && stats) {
+    histMetaEl.textContent = `${stats.history || 0} watched • ${stats.bookmarks || 0} bookmarks`;
+  }
 }
 
 async function savePlaybackPref() {
   const checked = document.getElementById("preferH264Toggle").checked;
   await api("/api/settings", { method: "POST", body: JSON.stringify({ prefer_h264: String(checked) }) });
   showToast("Playback preference saved");
-}
-
-async function loadProviders() {
-  const el = document.getElementById("providersList");
-  const { providers } = await api("/api/providers");
-  if (!providers.length) {
-    el.innerHTML = `<div class="empty-state">No providers added yet. Click "+ Add" to add an IPTV M3U or Vega Movies repo.</div>`;
-    return;
-  }
-  el.innerHTML = providers
-    .map(
-      (p) => `<div class="list-row">
-        <div class="row-info">
-          <div class="row-title">${escapeHtml(p.name)} <span class="badge">${escapeHtml(p.type)}</span></div>
-          <div class="row-sub">${escapeHtml(p.url)}</div>
-        </div>
-        <div class="row-actions">
-          <button class="ghost-btn" onclick="toggleProvider(${p.id}, ${p.is_active ? "false" : "true"})">${p.is_active ? "Disable" : "Enable"}</button>
-          <button class="danger-btn" onclick="deleteProvider(${p.id})">Delete</button>
-        </div>
-      </div>`
-    )
-    .join("");
 }
 
 function openAddProviderModal(defaultType = "") {
@@ -389,75 +375,6 @@ async function submitNewProvider() {
     else loadHome(true);
   } catch (err) {
     showToast(err.message);
-  }
-}
-
-async function toggleProvider(id, isActive) {
-  await api(`/api/providers/${id}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) });
-  loadProviders();
-}
-
-async function deleteProvider(id) {
-  await api(`/api/providers/${id}`, { method: "DELETE" });
-  clearClientContentCache();
-  showToast("Provider removed");
-  loadProviders();
-}
-
-function switchExtTab(tab) {
-  state.extTab = tab;
-  document.getElementById("extTabInstalled").classList.toggle("active", tab === "installed");
-  document.getElementById("extTabAvailable").classList.toggle("active", tab === "available");
-  loadExtensions(false);
-}
-
-async function loadExtensions(force = false) {
-  const el = document.getElementById("extensionsList");
-  el.innerHTML = `<div class="empty-state">Loading extensions...</div>`;
-  try {
-    const data = await api(`/api/extensions${force ? "?refresh=1" : ""}`);
-    const allExts = data.extensions || [];
-    const installedCount = allExts.filter((e) => e.installed).length;
-    const availableCount = allExts.filter((e) => !e.disabled).length;
-    if (state.extTab === "installed" && installedCount === 0 && availableCount > 0) {
-      state.extTab = "available";
-      document.getElementById("extTabInstalled").classList.remove("active");
-      document.getElementById("extTabAvailable").classList.add("active");
-    }
-    const list = allExts.filter((e) => (state.extTab === "installed" ? e.installed : !e.disabled));
-    document.getElementById("extTabInstalled").textContent = `Installed (${installedCount})`;
-    document.getElementById("extTabAvailable").textContent = `Available (${availableCount})`;
-
-    if (!data.provider_url) {
-      el.innerHTML = `<div class="empty-state">Add a Vega Movies provider first to browse extensions.</div>`;
-      return;
-    }
-    if (data.error && !allExts.length) {
-      el.innerHTML = `<div class="empty-state">Failed to load extensions: ${escapeHtml(data.error)}</div>`;
-      return;
-    }
-    if (!list.length) {
-      el.innerHTML = `<div class="empty-state">${state.extTab === "installed" ? "No extensions installed yet. Switch to Available tab." : "No extensions available."}</div>`;
-      return;
-    }
-    el.innerHTML = list
-      .map(
-        (e) => `<div class="list-row">
-          <div class="ext-row-left">
-            ${renderExtensionIcon(e, "md")}
-            <div class="row-info">
-              <div class="row-title">${escapeHtml(e.display_name)} <span class="badge">v${escapeHtml(e.version)} &middot; ${escapeHtml(e.type)}</span></div>
-              <div class="row-sub">${escapeHtml(e.value)}</div>
-            </div>
-          </div>
-          <button class="${e.installed ? "danger-btn" : "primary-btn"}" onclick='toggleExtension(${JSON.stringify(e.value)}, ${!e.installed}, ${JSON.stringify(e.display_name)})'>
-            ${e.installed ? "Uninstall" : "Install"}
-          </button>
-        </div>`
-      )
-      .join("");
-  } catch (err) {
-    el.innerHTML = `<div class="empty-state">${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -553,9 +470,10 @@ async function toggleExtension(value, install, displayName) {
   await api("/api/extensions", { method: "POST", body: JSON.stringify({ value, installed: install, display_name: displayName }) });
   clearClientContentCache();
   showToast(install ? `Installed ${displayName}` : `Removed ${displayName}`);
-  if (state.currentTab === "extensions") loadExtensionsPage(false);
-  else loadExtensions(false);
+  loadExtensionsPage(false);
 }
+
+const ICON_DNS_CHECK = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
 async function loadDnsSettings() {
   const data = await api("/api/dns");
@@ -564,15 +482,16 @@ async function loadDnsSettings() {
   document.getElementById("customDohInput").value = data.custom_url || "";
 
   list.innerHTML = data.modes
-    .map(
-      (m) => `<div class="list-row ${m.key === data.mode ? "selected" : ""}" tabindex="0" onclick='selectDnsMode(${JSON.stringify(m.key)})'>
+    .map((m) => {
+      const active = m.key === data.mode;
+      return `<button type="button" class="apple-inset-row apple-inset-action ${active ? "is-selected" : ""}" onclick='selectDnsMode(${safeJsonAttr(m.key)})'>
         <div class="row-info">
           <div class="row-title">${escapeHtml(cleanText(m.title))} <span class="badge">${escapeHtml(m.badge)}</span></div>
           <div class="row-sub">${escapeHtml(m.subtitle)}</div>
         </div>
-        <span>${m.key === data.mode ? "${ICON_CHECK}" : ""}</span>
-      </div>`
-    )
+        <span class="apple-dns-check" aria-hidden="true">${active ? ICON_DNS_CHECK : ""}</span>
+      </button>`;
+    })
     .join("");
   testActiveDns();
 }
@@ -591,11 +510,14 @@ async function saveCustomDoh() {
 
 async function testActiveDns() {
   const el = document.getElementById("dnsStatusText");
+  el.dataset.status = "testing";
   el.textContent = "Testing DNS resolver...";
   try {
     const res = await api("/api/dns/test", { method: "POST", body: JSON.stringify({}) });
+    el.dataset.status = res.success ? "ok" : "error";
     el.textContent = res.success ? `Active Resolver: Resolving in ${res.latency_ms}ms` : res.message || "Resolver unreachable (falling back to System DNS)";
   } catch {
+    el.dataset.status = "error";
     el.textContent = "DNS test failed";
   }
 }
