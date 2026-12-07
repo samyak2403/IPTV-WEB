@@ -574,8 +574,7 @@ document.addEventListener("keydown", (e) => {
     applyTheme(settings.theme || "amoled");
     applyDeviceMode(settings.tv_mode || "auto");
   } catch {}
-  await refreshAuthState();
-  loadHeaderExtensions();
+  await Promise.all([refreshAuthState(), loadHeaderExtensions()]);
   const startTab = window.__INITIAL_TAB__ || tabFromPath(window.location.pathname);
   navigate(startTab, false);
 })();

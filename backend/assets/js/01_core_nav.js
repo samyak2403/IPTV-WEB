@@ -395,6 +395,7 @@ function toggleHeaderExtMenu(e) {
     menu.style.display = "flex";
     trigger.classList.add("is-open");
     trigger.setAttribute("aria-expanded", "true");
+    if (!(state.movieScrapers || []).length) loadHeaderExtensions();
   } else {
     closeHeaderExtMenu();
   }
@@ -453,6 +454,7 @@ async function selectHeaderExtension(value) {
   await api("/api/settings", { method: "POST", body: JSON.stringify({ selected_extension: value }) }).catch(() => {});
   if (state.currentTab === "movies") loadMoviesTab(true);
   else if (state.currentTab === "home") loadHome(true);
+  else navigate("movies");
 }
 
 document.addEventListener("click", (e) => {
@@ -861,7 +863,7 @@ async function loadMoviesTab(force = false) {
     }
     if (!installed.length) {
       scraperChips.innerHTML = "";
-      grid.innerHTML = `<div class="empty-state">No extensions installed. Go to Settings &gt; Extensions Manager to install scrapers.</div>`;
+      grid.innerHTML = `<div class="empty-state">No extensions installed. Open Extensions to install scrapers.</div>`;
       return;
     }
 

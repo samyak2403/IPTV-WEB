@@ -2397,12 +2397,13 @@ html, body {
     padding: 0 10px !important;
     gap: 6px !important;
     width: 100%;
-    overflow: hidden;
+    overflow: visible !important;
   }
+  .brand { min-width: 0; gap: 7px !important; }
   .brand-mark { width: 28px; height: 28px; border-radius: 8px; }
-  .brand-name { font-size: 0.92rem !important; }
+  .brand-name { font-size: 0.9rem !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 118px; }
   .nav-util-btn, .nav-auth-btn { padding: 6px 8px !important; font-size: 0.74rem !important; }
-  .nav-add-btn { padding: 6px 9px !important; }
+  .nav-add-btn { padding: 6px 9px !important; font-size: 0.76rem !important; }
   .nav-search-pill { width: 34px !important; height: 34px !important; }
   .user-pill { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 8px; font-size: 0.76rem; }
 
@@ -2650,7 +2651,7 @@ html, body {
   left: 0 !important;
   right: 0 !important;
   width: 100% !important;
-  z-index: 60 !important;
+  z-index: 75 !important;
 }
 .main-layout {
   padding-top: 64px;
@@ -4738,16 +4739,28 @@ html[data-theme="light"] .nav-ext-item-bar {
   flex-shrink: 0;
 }
 @media (max-width: 520px) {
+  .brand-name {
+    max-width: 92px;
+    font-size: 0.84rem !important;
+  }
   .nav-ext-trigger {
-    height: 34px;
+    height: 33px;
     padding: 0 8px;
     gap: 5px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
   .nav-ext-label {
-    max-width: 74px;
+    max-width: 72px;
   }
   .nav-ext-menu {
-    right: -40px;
+    right: 0;
+    left: auto;
+    min-width: 195px;
+    max-width: calc(100vw - 20px);
   }
+}
+body.device-android .nav-ext-menu {
+  right: 0;
+  left: auto;
+  max-width: calc(100vw - 20px);
 }
