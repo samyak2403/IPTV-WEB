@@ -1,6 +1,7 @@
+import urllib.parse
 from flask import Blueprint, jsonify, request
 
-from backend.auth import security
+from backend.auth import security, stream_guard
 from backend.core import database, imdb_meta, m3u_parser, vega_runner
 
 bp = Blueprint("movies", __name__)
@@ -99,6 +100,58 @@ def api_movies_search():
         return jsonify({"items": [], "error": str(exc)}), 502
 
 
+def _transform_link_list(link_list: list | None, fn) -> list:
+    out = []
+    for srv in link_list or []:
+        if not isinstance(srv, dict):
+            continue
+        srv_copy = dict(srv)
+        if srv_copy.get("episodesLink"):
+            transformed = fn(srv_copy["episodesLink"])
+            srv_copy["episodesLink"] = transformed or ""
+        if isinstance(srv_copy.get("directLinks"), list):
+            new_dls = []
+            for dl in srv_copy["directLinks"]:
+                if not isinstance(dl, dict):
+                    continue
+                dl_copy = dict(dl)
+                if dl_copy.get("link"):
+                    transformed = fn(dl_copy["link"])
+                    if transformed is None:
+                        continue
+                    dl_copy["link"] = transformed
+                new_dls.append(dl_copy)
+            srv_copy["directLinks"] = new_dls
+        out.append(srv_copy)
+    return out
+
+
+def _transform_meta_links(meta: dict | None, fn) -> dict | None:
+    if not isinstance(meta, dict):
+        return meta
+    meta_copy = dict(meta)
+    if isinstance(meta_copy.get("linkList"), list):
+        meta_copy["linkList"] = _transform_link_list(meta_copy["linkList"], fn)
+    return meta_copy
+
+
+def _seal_episode_list(eps: list | None) -> list:
+    out = []
+    for ep in eps or []:
+        if not isinstance(ep, dict):
+            continue
+        ep_copy = dict(ep)
+        if ep_copy.get("link"):
+            ep_copy["link"] = stream_guard.seal_ref(ep_copy["link"])
+        if isinstance(ep_copy.get("directLinks"), list):
+            ep_copy["directLinks"] = [
+                {**dl, "link": stream_guard.seal_ref(dl["link"])} if isinstance(dl, dict) and dl.get("link") else dl
+                for dl in ep_copy["directLinks"]
+            ]
+        out.append(ep_copy)
+    return out
+
+
 @bp.route("/api/movies/meta")
 def api_movies_meta():
     provider_url = (request.args.get("provider_url") or "").strip()
@@ -111,7 +164,7 @@ def api_movies_meta():
     try:
         meta = vega_runner.get_meta(provider_url, scraper, link, force_refresh=force, owner_key=security.get_owner_key())
         meta = imdb_meta.enrich_meta(meta, fallback_title=fallback_title)
-        return jsonify({"meta": meta})
+        return jsonify({"meta": _transform_meta_links(meta, stream_guard.seal_ref)})
     except Exception as exc:
         return jsonify({"meta": {}, "error": str(exc)}), 502
 
@@ -120,12 +173,15 @@ def api_movies_meta():
 def api_movies_episodes():
     provider_url = (request.args.get("provider_url") or "").strip()
     scraper = (request.args.get("scraper") or "").strip()
-    url = (request.args.get("url") or "").strip()
-    if not provider_url or not scraper or not url:
+    raw_url = (request.args.get("url") or "").strip()
+    if not provider_url or not scraper or not raw_url:
         return jsonify({"episodes": []})
+    url = stream_guard.unseal_ref(raw_url)
+    if not url:
+        return jsonify({"episodes": [], "error": "Invalid source token"}), 400
     try:
         eps = vega_runner.get_episodes(provider_url, scraper, url, force_refresh=request.args.get("refresh") == "1", owner_key=security.get_owner_key())
-        return jsonify({"episodes": eps})
+        return jsonify({"episodes": _seal_episode_list(eps)})
     except Exception as exc:
         return jsonify({"episodes": [], "error": str(exc)}), 502
 
@@ -135,18 +191,42 @@ def api_movies_resolve_stream():
     data = request.get_json(silent=True) or {}
     provider_url = (data.get("provider_url") or "").strip()
     scraper = (data.get("scraper") or "").strip()
-    link = (data.get("link") or "").strip()
+    raw_link = (data.get("link") or "").strip()
     media_type = data.get("type") or "movie"
-    meta = data.get("meta")
-    if not provider_url or not scraper or not link:
+    meta = _transform_meta_links(data.get("meta"), stream_guard.unseal_ref)
+    item_title = (data.get("title") or "").strip()
+    movie_title = (data.get("movie_title") or "").strip()
+    if not provider_url or not scraper or not raw_link:
         return jsonify({"error": "provider_url, scraper, and link are required"}), 400
+    link = stream_guard.unseal_ref(raw_link)
+    if not link:
+        return jsonify({"error": "Invalid or expired source token"}), 400
     result = vega_runner.resolve_with_auto_fallback(
         repo_url=provider_url,
         scraper_value=scraper,
         initial_link=link,
         media_type=media_type,
         meta=meta,
+        item_title=item_title,
+        movie_title=movie_title,
+        owner_key=security.get_owner_key(),
     )
+    for s in result.get("streams") or []:
+        if not isinstance(s, dict):
+            continue
+        raw_link = (s.get("link") or "").strip()
+        if raw_link.lower().startswith(("http://", "https://")):
+            is_hls = (".m3u8" in raw_link.lower()) or (str(s.get("type") or "").lower() == "m3u8")
+            is_zip = bool(s.get("is_zip_pack")) or (".zip" in raw_link.lower().split("?")[0])
+            tok = stream_guard.seal_stream(raw_link, s.get("headers") or {})
+            s["token"] = tok
+            s["link"] = f"/api/proxy?t={urllib.parse.quote(tok, safe='')}"
+            s["alreadyProxied"] = True
+            if is_hls:
+                s["is_hls"] = True
+            if is_zip:
+                s["is_zip_pack"] = True
+            s.pop("headers", None)
     return jsonify(result)
 
 

@@ -661,7 +661,8 @@ function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
     }
 
     const method = (cfg.method || "GET").toUpperCase();
-    const fetchOpts = { method, headers, redirect: "follow" };
+    const disableRedirect = cfg.maxRedirects === 0 || cfg.maxRedirects === "0";
+    const fetchOpts = { method, headers, redirect: disableRedirect ? "manual" : "follow" };
     if (cfg.data !== undefined && method !== "GET" && method !== "HEAD") {
       fetchOpts.body = typeof cfg.data === "string" ? cfg.data : JSON.stringify(cfg.data);
       if (!headers["Content-Type"] && !headers["content-type"] && typeof cfg.data !== "string") {
@@ -692,7 +693,8 @@ function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
         status: resp.status,
         statusText: resp.statusText,
         headers: respHeaders,
-        request: { responseURL: resp.url },
+        request: { responseURL: resp.url || finalUrl, res: { responseUrl: resp.url || finalUrl } },
+        config: cfg,
       };
       const validateStatus = typeof cfg.validateStatus === "function"
         ? cfg.validateStatus
@@ -935,11 +937,49 @@ async function main() {
       }))
       .filter((it) => it.link || (Array.isArray(it.directLinks) && it.directLinks.length > 0));
   } else if (action === "stream") {
-    const mod = loaded.stream || {};
-    const fn = mod.getStream || (typeof mod === "function" ? mod : mod.default?.getStream || mod.default);
-    result = typeof fn === "function"
-      ? (await fn({ link: params.link || "", type: params.type || "movie", provider: providerValue, providerValue, signal, providerContext })) || []
-      : [];
+    const rawLink = String(params.link || "").trim();
+    const isDirectMedia = (u) => /^https?:\/\/.*\.(mp4|mkv|webm|m3u8)(\?|#|$)/i.test(String(u || "").trim());
+    if (isDirectMedia(rawLink)) {
+      result = [{ server: "Direct", link: rawLink, type: rawLink.toLowerCase().includes(".m3u8") ? "m3u8" : "mp4" }];
+    } else {
+      let directJsonUrl = "";
+      if (rawLink.startsWith("{")) {
+        try {
+          const parsed = JSON.parse(rawLink);
+          const candidate = parsed?.url || parsed?.link || "";
+          if (isDirectMedia(candidate)) directJsonUrl = String(candidate).trim();
+        } catch {}
+      }
+      if (directJsonUrl) {
+        result = [{ server: "Direct", link: directJsonUrl, type: directJsonUrl.toLowerCase().includes(".m3u8") ? "m3u8" : "mp4" }];
+      } else {
+        const mod = loaded.stream || {};
+        const fn = mod.getStream || (typeof mod === "function" ? mod : mod.default?.getStream || mod.default);
+        const invokeStream = async (t) => {
+          if (typeof fn !== "function") return [];
+          try {
+            const out = await fn({
+              link: rawLink,
+              type: t,
+              isDownload: Boolean(params.isDownload),
+              provider: providerValue,
+              providerValue,
+              signal,
+              providerContext,
+            });
+            return Array.isArray(out) ? out : [];
+          } catch {
+            return [];
+          }
+        };
+        const primaryType = params.type || "movie";
+        result = await invokeStream(primaryType);
+        if (!result.length && rawLink) {
+          const altType = primaryType === "series" ? "movie" : "series";
+          result = await invokeStream(altType);
+        }
+      }
+    }
   }
 
   process.stdout.write(JSON.stringify({ ok: true, result }));

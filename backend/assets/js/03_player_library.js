@@ -60,7 +60,7 @@ function playStreamIndex(index) {
   video.onloadedmetadata = null;
 
   const proxied = (s.alreadyProxied || String(s.link || "").startsWith("/api/")) ? s.link : proxyUrl(s.link, s.headers || {});
-  const isHls = s.link.toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
+  const isHls = Boolean(s.is_hls) || s.link.toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
   const serverLabel = s.server || `Server ${index + 1}`;
   let failedOnce = false;
 
@@ -75,11 +75,12 @@ function playStreamIndex(index) {
       if (selEl) selEl.value = String(index + 1);
       playStreamIndex(index + 1);
     } else {
+      const dlTarget = typeof _buildDownloadHref === "function" ? _buildDownloadHref(s, state.playerMeta?.title || "video", s.headers || {}) : s.link;
       errEl.innerHTML = `
         <span>${escapeHtml(reason || "This stream format (e.g. MKV / HEVC / GDrive download-only) cannot be decoded natively in the browser.")}</span>
         <div class="player-error-actions">
           <button class="ghost-btn" onclick="copyCurrentStreamUrl()">Copy URL (VLC / MPV)</button>
-          <a class="primary-btn" href="${escapeHtml(s.link)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open / Download</a>
+          <a class="primary-btn" href="${escapeHtml(dlTarget)}" download style="text-decoration:none;">Open / Download</a>
         </div>`;
       errEl.style.display = "flex";
     }
@@ -339,7 +340,9 @@ async function loadProviders() {
     .join("");
 }
 
-function openAddProviderModal() {
+function openAddProviderModal(defaultType = "") {
+  const sel = document.getElementById("provType");
+  if (sel && defaultType) sel.value = defaultType;
   document.getElementById("addProviderModal").style.display = "flex";
 }
 function closeAddProviderModal() {
@@ -372,13 +375,17 @@ async function submitNewProvider() {
   }
   if (!url) return showToast("Please enter a Provider URL or choose an M3U file");
   try {
-    await api("/api/providers", { method: "POST", body: JSON.stringify({ name, url, type, user_agent }) });
+    const res = await api("/api/providers", { method: "POST", body: JSON.stringify({ name, url, type, user_agent }) });
+    if (type === "VEGA" && (state.currentTab === "extensions" || !state.settings?.selected_vega_provider)) {
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ selected_vega_provider: res?.provider?.url || url }) }).catch(() => {});
+    }
     closeAddProviderModal();
     document.getElementById("provName").value = "";
     document.getElementById("provUrl").value = "";
     clearClientContentCache();
     showToast("Provider saved!");
-    if (state.currentTab === "settings") loadSettingsTab();
+    if (state.currentTab === "extensions") loadExtensionsPage(true);
+    else if (state.currentTab === "settings") loadSettingsTab();
     else loadHome(true);
   } catch (err) {
     showToast(err.message);
@@ -454,11 +461,100 @@ async function loadExtensions(force = false) {
   }
 }
 
+const ICON_CLOUD_INSTALL = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8l-3-3m3 3 3-3"/><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/></svg>';
+const ICON_CHECK_CIRCLE = '<svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+function _extCardHtml(e, sourceLabel) {
+  const typeLabel = cleanText(e.type || "global").replace(/\b\w/g, (c) => c.toUpperCase());
+  const btnCls = e.installed ? "ext-action-btn installed" : "ext-action-btn";
+  const btnIcon = e.installed ? ICON_CHECK_CIRCLE : ICON_CLOUD_INSTALL;
+  const btnLabel = e.installed ? "Installed" : "Install";
+  return `<div class="ext-card${e.installed ? " is-installed" : ""}">
+    <div class="ext-row-left">
+      ${renderExtensionIcon(e, "md")}
+      <div class="ext-card-info">
+        <div class="ext-card-title">${escapeHtml(cleanText(e.display_name || e.value))}</div>
+        <div class="ext-card-meta">
+          <span class="ext-pill">v${escapeHtml(e.version || "1.0")}</span>
+          <span class="ext-pill">${escapeHtml(typeLabel)}</span>
+          ${sourceLabel ? `<span class="ext-pill">${escapeHtml(sourceLabel)}</span>` : ""}
+        </div>
+      </div>
+    </div>
+    <button class="${btnCls}" title="${e.installed ? "Click to uninstall" : "Install extension"}" onclick='toggleExtension(${safeJsonAttr(e.value)}, ${!e.installed}, ${safeJsonAttr(e.display_name)})'>
+      ${btnIcon}<span>${btnLabel}</span>
+    </button>
+  </div>`;
+}
+
+async function selectExtProviderSource(providerUrl) {
+  if (!providerUrl) return;
+  await api("/api/settings", { method: "POST", body: JSON.stringify({ selected_vega_provider: providerUrl }) });
+  state.settings.selected_vega_provider = providerUrl;
+  clearClientContentCache();
+  await loadExtensionsPage(false);
+}
+
+async function loadExtensionsPage(force = false) {
+  const srcSel = document.getElementById("extSourceSelect");
+  const instSec = document.getElementById("extInstalledSection");
+  const instGrid = document.getElementById("extPageInstalledGrid");
+  const instCountEl = document.getElementById("extPageInstalledCount");
+  const availGrid = document.getElementById("extPageAvailableGrid");
+  const availCountEl = document.getElementById("extPageAvailableCount");
+  if (!availGrid) return;
+
+  availGrid.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">Loading providers...</div>`;
+  try {
+    const data = await api(`/api/extensions${force ? "?refresh=1" : ""}`);
+    const providers = data.providers || [];
+    const activeUrl = data.provider_url || "";
+    if (srcSel) {
+      srcSel.innerHTML = providers.length
+        ? providers.map((p) => `<option value="${escapeHtml(p.url)}">${escapeHtml(cleanText(p.name || p.url))}</option>`).join("")
+        : `<option value="">No provider source added</option>`;
+      if (activeUrl) srcSel.value = activeUrl;
+    }
+
+    const activeProv = providers.find((p) => p.url === activeUrl) || providers[0];
+    const sourceLabel = cleanText(activeProv?.name || "Vega-Org");
+    const allExts = (data.extensions || []).filter((e) => !e.disabled);
+    const installed = allExts.filter((e) => e.installed);
+    const available = allExts.filter((e) => !e.installed);
+
+    if (instCountEl) instCountEl.textContent = String(installed.length);
+    if (availCountEl) availCountEl.textContent = String(available.length);
+
+    if (!activeUrl) {
+      if (instSec) instSec.style.display = "none";
+      availGrid.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">Click the + button above to add a Vega provider source.</div>`;
+      return;
+    }
+    if (data.error && !allExts.length) {
+      if (instSec) instSec.style.display = "none";
+      availGrid.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">Failed to load extensions: ${escapeHtml(data.error)}</div>`;
+      return;
+    }
+
+    if (instSec && instGrid) {
+      instSec.style.display = installed.length ? "block" : "none";
+      instGrid.innerHTML = installed.map((e) => _extCardHtml(e, sourceLabel)).join("");
+    }
+    availGrid.innerHTML = available.length
+      ? available.map((e) => _extCardHtml(e, sourceLabel)).join("")
+      : `<div class="empty-state" style="grid-column:1 / -1;">All available extensions from this source are installed.</div>`;
+  } catch (err) {
+    if (instSec) instSec.style.display = "none";
+    availGrid.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">${escapeHtml(err.message)}</div>`;
+  }
+}
+
 async function toggleExtension(value, install, displayName) {
   await api("/api/extensions", { method: "POST", body: JSON.stringify({ value, installed: install, display_name: displayName }) });
   clearClientContentCache();
   showToast(install ? `Installed ${displayName}` : `Removed ${displayName}`);
-  loadExtensions(false);
+  if (state.currentTab === "extensions") loadExtensionsPage(false);
+  else loadExtensions(false);
 }
 
 async function loadDnsSettings() {

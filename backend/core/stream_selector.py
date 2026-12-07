@@ -70,10 +70,41 @@ def classify_probe(status_code: int, content_type: str, head_bytes: bytes, url: 
     return "DEAD", 9
 
 
-def _probe_one(stream: dict, timeout_sec: float = 2.6) -> tuple[dict, str, int, float]:
+def _extract_total_size(resp, ct: str, url: str) -> int | None:
+    """Extract total byte size from Content-Range (206/416) or Content-Length (200/HEAD) for non-HLS streams."""
+    if "mpegurl" in (ct or "").lower() or (url or "").lower().split("?")[0].endswith(".m3u8"):
+        return None
+    cr = resp.headers.get("Content-Range", "")
+    if "/" in cr:
+        total = cr.rsplit("/", 1)[-1].strip()
+        if total.isdigit() and int(total) > 0:
+            return int(total)
+    if resp.status_code == 200:
+        cl = (resp.headers.get("Content-Length") or "").strip()
+        if cl.isdigit() and int(cl) > 0:
+            return int(cl)
+    return None
+
+
+def _head_content_length(url: str, hdrs: dict, timeout_sec: float) -> int | None:
+    """Fallback HEAD probe without Range to read Content-Length when Range GET omitted total size."""
+    head_hdrs = {k: v for k, v in hdrs.items() if k.lower() != "range"}
+    try:
+        resp = requests.head(url, headers=head_hdrs, timeout=timeout_sec, allow_redirects=True)
+        try:
+            if 200 <= resp.status_code <= 299:
+                return _extract_total_size(resp, resp.headers.get("Content-Type", ""), resp.url or url)
+        finally:
+            resp.close()
+    except Exception:
+        pass
+    return None
+
+
+def _probe_one(stream: dict, timeout_sec: float = 2.6) -> tuple[dict, str, int, float, int | None]:
     url = (stream.get("link") or "").strip()
     if not url.lower().startswith(("http://", "https://")):
-        return stream, ("FAST_LIVE" if url.lower().startswith(("rtmp://", "rtmps://")) else "DEAD"), 2, 0.0
+        return stream, ("FAST_LIVE" if url.lower().startswith(("rtmp://", "rtmps://")) else "DEAD"), 2, 0.0, None
 
     hdrs = {"User-Agent": CHROME_UA, "Accept": "*/*", "Range": "bytes=0-1023"}
     for k, v in (stream.get("headers") or {}).items():
@@ -92,30 +123,66 @@ def _probe_one(stream: dict, timeout_sec: float = 2.6) -> tuple[dict, str, int, 
                     if len(head) >= 1024:
                         break
             tier, compat = classify_probe(resp.status_code, ct, head, resp.url or url)
-            return stream, tier, compat, elapsed_ms
+            final_url = resp.url or url
+            size_bytes = _extract_total_size(resp, ct, final_url) if (tier != "DEAD" and 200 <= resp.status_code <= 299) else None
+        if tier != "DEAD" and size_bytes is None and not (
+            "mpegurl" in (ct or "").lower() or final_url.lower().split("?")[0].endswith(".m3u8")
+        ):
+            size_bytes = _head_content_length(url, hdrs, timeout_sec)
+        return stream, tier, compat, elapsed_ms, size_bytes
     except (requests.exceptions.ConnectionError, requests.exceptions.InvalidURL):
-        return stream, "DEAD", 9, 99999.0
+        return stream, "DEAD", 9, 99999.0, None
     except Exception:
-        return stream, "RECOVERABLE", 2, 99999.0
+        return stream, "RECOVERABLE", 2, 99999.0, None
+
+
+def enrich_stream_sizes(streams: list[dict], timeout_sec: float = 2.2) -> list[dict]:
+    """Best-effort parallel HEAD size lookup for streams missing size_bytes."""
+    targets = [(i, s) for i, s in enumerate(streams or []) if isinstance(s, dict) and not s.get("size_bytes")]
+    if not targets:
+        return streams
+    out = [dict(s) for s in streams]
+
+    def _check(item: dict) -> int | None:
+        u = (item.get("link") or "").strip()
+        if not u.lower().startswith(("http://", "https://")) or ".m3u8" in u.lower():
+            return None
+        hdrs = {"User-Agent": CHROME_UA, "Accept": "*/*"}
+        for k, v in (item.get("headers") or {}).items():
+            if k and v:
+                hdrs[str(k)] = str(v)
+        return _head_content_length(u, hdrs, timeout_sec)
+
+    with ThreadPoolExecutor(max_workers=min(len(targets), 8)) as pool:
+        futs = {pool.submit(_check, s): i for i, s in targets}
+        for fut in as_completed(futs):
+            idx = futs[fut]
+            try:
+                sz = fut.result()
+                if sz:
+                    out[idx]["size_bytes"] = sz
+            except Exception:
+                pass
+    return out
 
 
 def filter_and_rank_playable(streams: list[dict], prefer_h264: bool = True, timeout_sec: float = 2.6) -> list[dict]:
     if not streams:
         return []
 
-    head = streams[:10]
-    tail = streams[10:]
-    results: list[tuple[int, dict, str, int, float]] = []
+    head = streams[:16]
+    tail = streams[16:]
+    results: list[tuple[int, dict, str, int, float, int | None]] = []
 
-    with ThreadPoolExecutor(max_workers=min(len(head), 10)) as pool:
+    with ThreadPoolExecutor(max_workers=min(len(head), 12)) as pool:
         fut_map = {pool.submit(_probe_one, s, timeout_sec): idx for idx, s in enumerate(head)}
         for fut in as_completed(fut_map):
             idx = fut_map[fut]
             try:
-                stream, tier, compat, latency = fut.result()
-                results.append((idx, stream, tier, compat, latency))
+                stream, tier, compat, latency, size_bytes = fut.result()
+                results.append((idx, stream, tier, compat, latency, size_bytes))
             except Exception:
-                results.append((idx, head[idx], "RECOVERABLE", 2, 99999.0))
+                results.append((idx, head[idx], "RECOVERABLE", 2, 99999.0, None))
 
     tier_rank = {"FAST_LIVE": 0, "ZIP_PACK": 1, "RECOVERABLE": 2, "DEAD": 3}
 
@@ -148,5 +215,7 @@ def filter_and_rank_playable(streams: list[dict], prefer_h264: bool = True, time
         item = dict(r[1])
         if r[2] == "ZIP_PACK":
             item["is_zip_pack"] = True
+        if r[5] and not item.get("size_bytes"):
+            item["size_bytes"] = r[5]
         out.append(item)
     return out + tail

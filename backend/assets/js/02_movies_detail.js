@@ -203,6 +203,20 @@ async function openMovieDetail(item, forceRefresh = false) {
         renderSelectedSeason(0);
       } else {
         document.getElementById("detailEpisodesWrap").style.display = "none";
+        const renderServerOptionRow = ({ rowTitle, quality, sizeText, subText, dlLink, dlTitle, mediaType, playOnclick, epsOnclick }) => {
+          const subDisplay = subText || quality || "";
+          return `<div class="list-row">
+            <div class="row-info">
+              <div class="row-title">${escapeHtml(rowTitle)} ${quality ? `<span class="badge">${escapeHtml(quality)}</span>` : ""} ${sizeText ? `<span class="badge">Size: ${escapeHtml(sizeText)}</span>` : ""}</div>
+              <div class="row-sub">${escapeHtml(subDisplay)}</div>
+            </div>
+            <div class="row-actions">
+              ${dlLink ? `<button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(dlLink)}, ${safeJsonAttr(dlTitle)}, ${safeJsonAttr(mediaType)}, ${safeJsonAttr(sizeText)}, true)'>${ICON_DOWNLOAD}<span>Download</span></button>` : ""}
+              ${playOnclick ? `<button class="primary-btn" onclick='${playOnclick}'>${ICON_PLAY}<span>Play</span></button>` : ""}
+              ${epsOnclick ? `<button class="ghost-btn" onclick="${epsOnclick}">Episodes</button>` : ""}
+            </div>
+          </div>`;
+        };
         srvEl.innerHTML = linkList
           .map((srv, idx) => {
             const dLinks = (srv.directLinks || []).filter((d) => d && d.link);
@@ -211,33 +225,39 @@ async function openMovieDetail(item, forceRefresh = false) {
                 .map((dl, di) => {
                   const rowTitle = cleanText(dl.title || srv.title || `Source ${di + 1}`);
                   const fullName = `${displayTitle} - ${rowTitle}`;
-                  return `<div class="list-row">
-                    <div class="row-info">
-                      <div class="row-title">${escapeHtml(rowTitle)}</div>
-                      <div class="row-sub">${escapeHtml(cleanText(srv.title || ""))} ${escapeHtml(srv.quality || "")}</div>
-                    </div>
-                    <div class="row-actions">
-                      <button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(dl.link)}, ${safeJsonAttr(fullName)}, ${safeJsonAttr(dl.type || meta.type || "movie")})'>${ICON_DOWNLOAD}<span>Download</span></button>
-                      <button class="primary-btn" onclick='resolveDirectLink(${safeJsonAttr(dl.link)}, ${safeJsonAttr(fullName)}, ${safeJsonAttr(dl.type || meta.type || "movie")})'>${ICON_PLAY}<span>Play</span></button>
-                    </div>
-                  </div>`;
+                  const qMeta = _parseQualityMeta(`${srv.title || ""} ${dl.title || ""}`, dl.quality || srv.quality || "");
+                  const sizeText = _formatMirrorSize(dl, qMeta.sizeHint);
+                  const mediaType = dl.type || meta.type || "movie";
+                  return renderServerOptionRow({
+                    rowTitle,
+                    quality: cleanText(dl.quality || srv.quality || ""),
+                    sizeText,
+                    subText: cleanText(srv.title || ""),
+                    dlLink: dl.link,
+                    dlTitle: fullName,
+                    mediaType,
+                    playOnclick: `resolveDirectLink(${safeJsonAttr(dl.link)}, ${safeJsonAttr(fullName)}, ${safeJsonAttr(mediaType)})`,
+                  });
                 })
                 .join("");
             }
             const hasDirect = dLinks.length > 0;
             const hasEps = Boolean(srv.episodesLink && String(srv.episodesLink).trim());
             const fullName = `${displayTitle} ${srv.quality || ""}`.trim();
-            return `<div class="list-row">
-              <div class="row-info">
-                <div class="row-title">${escapeHtml(cleanText(srv.title || `Server ${idx + 1}`))}</div>
-                <div class="row-sub">${escapeHtml(srv.quality || "")}</div>
-              </div>
-              <div class="row-actions">
-                ${hasDirect ? `<button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(dLinks[0].link)}, ${safeJsonAttr(fullName)}, ${safeJsonAttr(dLinks[0].type || meta.type || "movie")})'>${ICON_DOWNLOAD}<span>Download</span></button>` : ""}
-                ${hasDirect ? `<button class="primary-btn" onclick="resolveAndPlayServer(${idx})">${ICON_PLAY}<span>Play</span></button>` : ""}
-                ${hasEps ? `<button class="ghost-btn" onclick="loadServerEpisodes(${idx})">Episodes</button>` : ""}
-              </div>
-            </div>`;
+            const qMeta = _parseQualityMeta(srv.title || "", dLinks[0]?.quality || srv.quality || "");
+            const sizeText = _formatMirrorSize(dLinks[0] || srv, qMeta.sizeHint);
+            const qLabel = cleanText(dLinks[0]?.quality || srv.quality || "");
+            return renderServerOptionRow({
+              rowTitle: cleanText(srv.title || `Server ${idx + 1}`),
+              quality: qLabel,
+              sizeText,
+              subText: qLabel || (hasEps ? "Episode list" : ""),
+              dlLink: hasDirect ? dLinks[0].link : "",
+              dlTitle: fullName,
+              mediaType: (hasDirect && dLinks[0].type) || meta.type || "movie",
+              playOnclick: hasDirect ? `resolveAndPlayServer(${idx})` : "",
+              epsOnclick: hasEps ? `loadServerEpisodes(${idx})` : "",
+            });
           })
           .join("");
       }
@@ -586,7 +606,8 @@ function _formatBytes(bytes) {
   const b = Number(bytes || 0);
   if (!b || b <= 0) return "";
   if (b >= 1073741824) return `${(b / 1073741824).toFixed(2)} GB`;
-  return `${Math.round(b / 1048576)} MB`;
+  if (b >= 1048576) return `${Math.round(b / 1048576)} MB`;
+  return `${Math.max(1, Math.round(b / 1024))} KB`;
 }
 
 function _cleanEpisodeDisplayTitle(rawTitle, epNum, officialTitle) {
@@ -619,8 +640,9 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
     const official = (seasonNum && epMetaMap[`s${seasonNum}e${epNum}`]) || epMetaMap[`e${epNum}`] || null;
     const displayTitle = _cleanEpisodeDisplayTitle(rawTitle, epNum, official?.title || "");
     const thumb = official?.thumbnail || (fallbackShots.length ? fallbackShots[i % fallbackShots.length] : fallbackBackdrop);
-    const sizeText = _formatBytes(ep.size);
-    const subParts = [cleanText(seasonLabel || "").replace(/\s*\(\d+\s*episodes\)/i, "").trim(), sizeText].filter(Boolean);
+    const qMeta = _parseQualityMeta(rawTitle, ep.quality || "");
+    const sizeText = _formatMirrorSize(ep, qMeta.sizeHint);
+    const seasonText = cleanText(seasonLabel || "").replace(/\s*\(\d+\s*episodes\)/i, "").trim();
     return {
       epNum,
       epBadge: `E${String(epNum).padStart(2, "0")}`,
@@ -629,13 +651,16 @@ function renderEpisodeRows(episodes, seasonLabel = "") {
       thumbnail: thumb || fallbackBackdrop || "",
       fallbackThumb: fallbackBackdrop || "",
       link: ep.link,
+      size: ep.size || ep.size_bytes || 0,
+      sizeText,
       type: ep.type || "series",
-      sub: subParts.join(" • "),
+      sub: seasonText,
       fullTitle: `${showTitle} - ${displayTitle}`,
     };
   });
 
   normalized.sort((a, b) => a.epNum - b.epNum);
+  state.currentDetailSeasonTitle = seasonLabel || "";
   state.currentDetailEpisodes = normalized.map((ep, idx) => ({ ...ep, idx }));
   state.episodeQueue = state.currentDetailEpisodes.map((ep) => ({
     link: ep.link,
@@ -674,13 +699,13 @@ function filterDetailEpisodes() {
           <span class="episode-thumb-play" aria-hidden="true">${ICON_PLAY}</span>
         </div>
         <div class="row-info episode-info">
-          <div class="row-title">${escapeHtml(ep.title)}</div>
+          <div class="row-title">${escapeHtml(ep.title)} ${ep.sizeText ? `<span class="badge">Size: ${escapeHtml(ep.sizeText)}</span>` : ""}</div>
           ${ep.overview ? `<div class="row-sub episode-overview">${escapeHtml(ep.overview)}</div>` : ""}
           ${ep.sub ? `<div class="row-sub episode-meta-line">${escapeHtml(ep.sub)}</div>` : ""}
         </div>
       </div>
       <div class="row-actions episode-actions">
-        <button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>${ICON_DOWNLOAD}<span>Download</span></button>
+        <button class="ghost-btn" onclick='resolveForDownload(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)}, ${safeJsonAttr(ep.sizeText || "")})'>${ICON_DOWNLOAD}<span>Download</span></button>
         <button class="primary-btn" onclick='state.episodeIndex=${ep.idx}; resolveDirectLink(${safeJsonAttr(ep.link)}, ${safeJsonAttr(ep.fullTitle)}, ${safeJsonAttr(ep.type)})'>${ICON_PLAY}<span>Play</span></button>
       </div>
     </div>`)
@@ -711,12 +736,13 @@ async function _tryAutoExpandPackLink(packLink, seasonLabel) {
 
     const zRes = await api("/api/zip/inspect", {
       method: "POST",
-      body: JSON.stringify({ url: zipSrv.link, headers: zipSrv.headers || {} }),
+      body: JSON.stringify({ token: zipSrv.token || "", url: zipSrv.link, headers: zipSrv.headers || {} }),
     });
     const entries = zRes?.entries || [];
     if (entries.length > 1) {
       const epList = entries.map((e) => ({
         title: e.title,
+        size: e.size || 0,
         link: e.stream_url,
         downloadUrl: e.download_url,
         type: "series",
@@ -802,6 +828,10 @@ async function loadServerEpisodes(serverIdx, fallbackDirectLinks = []) {
       .map((ep, i) => ({
         title: ep.title || `Episode ${i + 1}`,
         link: ep.link || ep.directLinks?.[0]?.link || "",
+        size: ep.size || 0,
+        size_bytes: ep.size_bytes || 0,
+        size_hint: ep.size_hint || "",
+        quality: ep.quality || "",
         type: "series",
       }));
     if (realEps.length) {
@@ -876,7 +906,7 @@ async function expandZipPackIntoDetail(zipStream, showTitle) {
   try {
     const res = await api("/api/zip/inspect", {
       method: "POST",
-      body: JSON.stringify({ url: zipStream.link, headers: zipStream.headers || {} }),
+      body: JSON.stringify({ token: zipStream.token || "", url: zipStream.link, headers: zipStream.headers || {} }),
     });
     const entries = res.entries || [];
     if (!entries.length) {
@@ -906,6 +936,19 @@ async function expandZipPackIntoDetail(zipStream, showTitle) {
   }
 }
 
+function _buildResolvePayload(link, title, mediaType) {
+  const matchedEp = (state.currentDetailEpisodes || []).find((e) => e && e.link === link);
+  return {
+    provider_url: state.currentDetail.providerUrl,
+    scraper: state.currentDetail.scraperValue,
+    link,
+    type: mediaType,
+    title: matchedEp?.title || title || "",
+    movie_title: state.currentDetail?.displayTitle || state.currentDetail?.meta?.title || state.currentDetail?.title || "",
+    meta: state.currentDetail.meta,
+  };
+}
+
 async function resolveDirectLink(link, title, mediaType) {
   const overlay = document.getElementById("resolvingOverlay");
   const statusEl = document.getElementById("resolvingStatusText");
@@ -925,24 +968,9 @@ async function resolveDirectLink(link, title, mediaType) {
       });
       return;
     }
-    if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
-      openPlayer(title, "Direct Stream", [{ server: "Direct", link, headers: {} }], mediaType, {
-        poster: state.currentDetail?.displayPoster || state.currentDetail?.image || state.currentDetail?.meta?.image || "",
-        provider_url: state.currentDetail?.providerUrl || "",
-        scraper_value: state.currentDetail?.scraperValue || "",
-        meta_link: state.currentDetail?.link || "",
-      });
-      return;
-    }
     const res = await api("/api/movies/resolve-stream", {
       method: "POST",
-      body: JSON.stringify({
-        provider_url: state.currentDetail.providerUrl,
-        scraper: state.currentDetail.scraperValue,
-        link,
-        type: mediaType,
-        meta: state.currentDetail.meta,
-      }),
+      body: JSON.stringify(_buildResolvePayload(link, title, mediaType)),
     });
     if (!res.streams || !res.streams.length) {
       showToast(res.error || "No playable streams found");
@@ -968,8 +996,12 @@ async function resolveDirectLink(link, title, mediaType) {
   }
 }
 
-function _buildDownloadHref(link, title, headers = {}) {
-  const raw = String(link || "").trim();
+function _buildDownloadHref(streamOrLink, title, headers = {}) {
+  const s = streamOrLink && typeof streamOrLink === "object" ? streamOrLink : null;
+  if (s && s.token) {
+    return `/api/download?t=${encodeURIComponent(s.token)}&filename=${encodeURIComponent(title || "video")}`;
+  }
+  const raw = String(s ? (s.link || "") : (streamOrLink || "")).trim();
   if (raw.startsWith("/api/zip/stream")) {
     const u = new URL(raw, window.location.origin);
     u.searchParams.delete("transcode");
@@ -979,6 +1011,10 @@ function _buildDownloadHref(link, title, headers = {}) {
   if (raw.startsWith("/api/proxy")) {
     try {
       const u = new URL(raw, window.location.origin);
+      const tok = u.searchParams.get("t");
+      if (tok) {
+        return `/api/download?t=${encodeURIComponent(tok)}&filename=${encodeURIComponent(title || "video")}`;
+      }
       const target = u.searchParams.get("url");
       if (target) {
         let hdrs = headers || {};
@@ -993,73 +1029,296 @@ function _buildDownloadHref(link, title, headers = {}) {
   return downloadUrl(raw, title, headers || {});
 }
 
-function _renderDownloadMirrors(title, streams) {
+function _formatMirrorSize(s, fallbackHint = "") {
+  return (
+    _formatBytes(s?.size_bytes || (typeof s?.size === "number" ? s.size : 0)) ||
+    (typeof s?.size === "string" ? cleanText(s.size) : "") ||
+    cleanText(s?.size_hint || fallbackHint || "")
+  );
+}
+
+function _parseQualityMeta(srvTitle, explicitQuality = "") {
+  const combined = `${explicitQuality || ""} ${srvTitle || ""}`.trim();
+  const low = combined.toLowerCase();
+  let rank = 9000;
+  if (/(2160p|\b4k\b|\buhd\b)/i.test(low)) rank = 2160;
+  else if (/\b1080p?\b/i.test(low)) rank = 1080;
+  else if (/\b720p?\b/i.test(low)) rank = 720;
+  else if (/\b480p?\b/i.test(low)) rank = 480;
+  else if (/\b360p\b/i.test(low)) rank = 360;
+  if (/(10-?bit|\bhevc\b|\bx265\b|\bh265\b)/i.test(low)) rank += 5;
+
+  const specs = [];
+  const rules = [
+    [/\b(2160p|4k|uhd)\b/i, null],
+    [/\b1080p?\b/i, "1080p"],
+    [/\b720p?\b/i, "720p"],
+    [/\b480p?\b/i, "480p"],
+    [/\b360p\b/i, "360p"],
+    [/\b10[- ]?bit\b/i, "10bit"],
+    [/\bhdr10\+?\b/i, null],
+    [/\b(?:dolby\s*vision|dv)\b/i, "DV"],
+    [/\bsdr\b/i, "SDR"],
+    [/\bhdr\b/i, "HDR"],
+    [/\bweb[- ]?dl\b/i, "WEB-DL"],
+    [/\bwebrip\b/i, "WEBRip"],
+    [/\bblu[- ]?ray\b/i, "BluRay"],
+    [/\bhdrip\b/i, "HDRip"],
+    [/\bhdtc\b/i, "HDTC"],
+    [/\b(hevc|x265|h265)\b/i, null],
+    [/\b(x264|h264)\b/i, null],
+  ];
+  for (const [re, lbl] of rules) {
+    const m = combined.match(re);
+    if (m) {
+      const tok = lbl || m[0].toUpperCase();
+      if (!specs.includes(tok)) specs.push(tok);
+    }
+  }
+  const sizeM = String(combined).match(/(\d+(?:\.\d+)?)\s*(TB|GB|MB|KB)/i);
+  const sizeHint = sizeM ? `${sizeM[1]} ${sizeM[2].toUpperCase()}` : "";
+  return {
+    rank,
+    label: specs.length ? specs.join(" • ") : cleanText(explicitQuality || srvTitle || "Standard"),
+    sizeHint,
+  };
+}
+
+function _extractStrictEpisodeNum(text) {
+  const s = String(text || "").trim();
+  const m = s.match(/\b(?:s\d{1,2}\s*[-._ ]*)?(?:episode|ep\.?|e)\s*[-._ ]*0*(\d{1,4})\b(?!\s*[-–—]\s*\d)/i);
+  if (m) return Number(m[1]);
+  const m2 = s.match(/^0*(\d{1,4})\s*(?:[-–—:].*)?$/);
+  return m2 ? Number(m2[1]) : null;
+}
+
+function _extractSeasonNum(text) {
+  const m = String(text || "").match(/\b(?:season|s)\s*[-._ ]*0*(\d{1,2})\b/i);
+  return m ? Number(m[1]) : null;
+}
+
+function _collectDownloadQualityOptions(link, title, mediaType) {
+  const meta = state.currentDetail?.meta;
+  const linkList = meta?.linkList || [];
+  if (!linkList.length) return [];
+
+  const isSeries = String(mediaType || meta?.type || "").toLowerCase() === "series";
+  const matchedEp = (state.currentDetailEpisodes || []).find((e) => e && e.link === link);
+  const epTitle = matchedEp?.title || title || "";
+  const targetEpNum = isSeries ? _extractStrictEpisodeNum(epTitle) : null;
+  const targetSeason = _extractSeasonNum(state.currentDetailSeasonTitle || epTitle);
+  const options = [];
+  const seen = new Set();
+
+  linkList.forEach((srv, sIdx) => {
+    if (!srv) return;
+    const srvTitle = cleanText(srv.title || `Quality ${sIdx + 1}`);
+    const srvQ = cleanText(srv.quality || "");
+    if (isSeries && targetSeason !== null) {
+      const srvSeason = _extractSeasonNum(srvTitle);
+      if (srvSeason !== null && srvSeason !== targetSeason) return;
+    }
+
+    if (isSeries) {
+      const dls = (srv.directLinks || []).filter((d) => d && d.link);
+      const dlHit = targetEpNum !== null ? dls.find((d) => _extractStrictEpisodeNum(d.title) === targetEpNum) : null;
+      const epLink = (srv.episodesLink || "").trim();
+      const activeSeason = state.currentDetailSeasonTitle && cleanText(srvTitle) === cleanText(state.currentDetailSeasonTitle);
+      const resolvedLink = activeSeason ? link : (dlHit?.link || "");
+      const dedupeKey = resolvedLink || epLink;
+      if (!dedupeKey || seen.has(dedupeKey)) return;
+      if (!resolvedLink && (!epLink || targetEpNum === null)) return;
+      seen.add(dedupeKey);
+      const qMeta = _parseQualityMeta(srvTitle, srvQ);
+      options.push({
+        idx: options.length,
+        rank: qMeta.rank,
+        label: qMeta.label,
+        sizeHint: qMeta.sizeHint,
+        serverTitle: srvTitle,
+        link: resolvedLink,
+        episodesLink: resolvedLink ? "" : epLink,
+        type: dlHit?.type || mediaType || "series",
+        targetEpNum,
+        epTitle,
+      });
+    } else {
+      const dls = (srv.directLinks || []).filter((d) => d && d.link);
+      dls.forEach((dl) => {
+        if (seen.has(dl.link)) return;
+        seen.add(dl.link);
+        const dlTitle = cleanText(dl.title || "");
+        const combined = dlTitle && !/^(movie|watch|download)$/i.test(dlTitle) ? `${srvTitle} ${dlTitle}` : srvTitle;
+        const qMeta = _parseQualityMeta(combined, dl.quality || srvQ);
+        options.push({
+          idx: options.length,
+          rank: qMeta.rank,
+          label: qMeta.label,
+          sizeHint: qMeta.sizeHint,
+          serverTitle: combined || srvTitle,
+          link: dl.link,
+          episodesLink: "",
+          type: dl.type || mediaType || "movie",
+          targetEpNum: null,
+          epTitle: "",
+        });
+      });
+    }
+  });
+
+  options.sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+  return options;
+}
+
+function _setDownloadModalHeader(heading, sub) {
+  const titleEl = document.getElementById("detailDownloadTitle");
+  if (titleEl) {
+    titleEl.textContent = heading;
+    const subEl = titleEl.parentElement?.querySelector("p.muted");
+    if (subEl && sub) subEl.textContent = sub;
+  }
+}
+
+function _renderDownloadRow(s, idx, title, fallbackSizeHint = "") {
+  const isHls = Boolean(s.is_hls) || (s.link || "").toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
+  const qTag = s.quality || "";
+  const fname = `${cleanText(title)}${qTag ? " " + qTag : ""}`.trim();
+  const dlHref = _buildDownloadHref(s, fname, s.headers || {});
+  const sizeText = _formatMirrorSize(s, fallbackSizeHint);
+  return `<div class="list-row">
+    <div class="row-info">
+      <div class="row-title">${escapeHtml(s.server || `Mirror ${idx + 1}`)} ${s.quality ? `<span class="badge">${escapeHtml(s.quality)}</span>` : ""} ${sizeText ? `<span class="badge">Size: ${escapeHtml(sizeText)}</span>` : ""} ${isHls ? `<span class="badge">HLS</span>` : ""}</div>
+      <div class="row-sub">${isHls ? "HLS playlist stream" : "Ready to download"}</div>
+    </div>
+    <div class="row-actions">
+      <a class="primary-btn" style="text-decoration:none;" href="${escapeHtml(dlHref)}" download onclick='showToast("Starting download...")'>${ICON_DOWNLOAD}<span>Download</span></a>
+    </div>
+  </div>`;
+}
+
+function _renderDownloadMirrors(title, streams, fallbackSizeHint = "", showBackToQualities = false) {
   const list = document.getElementById("detailDownloadList");
   if (!list) return;
-  document.getElementById("detailDownloadTitle").textContent = `Download: ${cleanText(title)}`;
+  _setDownloadModalHeader(`Download: ${cleanText(title)}`, "Choose a server below to download directly to your device.");
   if (!streams || !streams.length) {
     list.innerHTML = `<div class="empty-state">No downloadable mirrors found for this source.</div>`;
     return;
   }
-  list.innerHTML = streams
-    .map((s, idx) => {
-      const isHls = (s.link || "").toLowerCase().includes(".m3u8") || (s.type || "").toLowerCase() === "m3u8";
-      const fname = `${cleanText(title)}${s.quality ? " " + s.quality : ""}`.trim();
-      const dlHref = _buildDownloadHref(s.link, fname, s.headers || {});
-      return `<div class="list-row">
-        <div class="row-info">
-          <div class="row-title">${escapeHtml(s.server || `Mirror ${idx + 1}`)} ${s.quality ? `<span class="badge">${escapeHtml(s.quality)}</span>` : ""} ${isHls ? `<span class="badge">HLS</span>` : ""}</div>
-          <div class="row-sub" style="word-break:break-all;">${escapeHtml((s.link || "").slice(0, 90))}${(s.link || "").length > 90 ? "..." : ""}</div>
-        </div>
-        <div class="row-actions">
-          <button class="ghost-btn" onclick='navigator.clipboard?.writeText(${safeJsonAttr(s.link)}).then(() => showToast("Link copied!"))'>Copy URL</button>
-          <a class="primary-btn" style="text-decoration:none;" href="${escapeHtml(dlHref)}" download onclick='showToast("Starting download...")'>${ICON_DOWNLOAD}<span>Download</span></a>
-        </div>
-      </div>`;
-    })
-    .join("");
+  const backBar = showBackToQualities
+    ? `<div style="margin-bottom:8px;"><button class="ghost-btn" onclick="_renderDownloadQualityPicker()">← Change Video Quality</button></div>`
+    : "";
+  list.innerHTML = backBar + streams.map((s, idx) => _renderDownloadRow(s, idx, title, fallbackSizeHint)).join("");
 }
 
-function _openDownloadDialogLoading(title) {
+function _renderDownloadQualityPicker() {
+  const sess = state._downloadQualitySession;
+  const list = document.getElementById("detailDownloadList");
   const modal = document.getElementById("downloadModal");
-  const list = document.getElementById("detailDownloadList");
-  const titleEl = document.getElementById("detailDownloadTitle");
-  if (titleEl) titleEl.textContent = `Download: ${cleanText(title)}`;
-  if (list) list.innerHTML = `<div class="empty-state">Fetching download mirrors...</div>`;
-  if (modal) modal.style.display = "flex";
+  if (!sess || !list || !modal) return;
+  _setDownloadModalHeader(`Select Video Quality: ${cleanText(sess.title)}`, "Choose a video quality below to fetch its download mirrors.");
+  list.innerHTML = sess.options
+    .map((opt, idx) => `<div class="list-row" style="cursor:pointer;" onclick="_resolveSelectedDownloadQuality(${idx})">
+      <div class="row-info">
+        <div class="row-title">${escapeHtml(opt.label)} ${opt.sizeHint ? `<span class="badge">Size: ${escapeHtml(opt.sizeHint)}</span>` : ""}</div>
+        <div class="row-sub">${escapeHtml(opt.serverTitle)}</div>
+      </div>
+      <div class="row-actions">
+        <button class="primary-btn" onclick="event.stopPropagation(); _resolveSelectedDownloadQuality(${idx})">${ICON_DOWNLOAD}<span>Select</span></button>
+      </div>
+    </div>`)
+    .join("");
+  modal.style.display = "flex";
 }
 
-async function resolveForDownload(link, title, mediaType) {
-  _openDownloadDialogLoading(title);
-  const list = document.getElementById("detailDownloadList");
+async function _resolveSelectedDownloadQuality(optIdx) {
+  const sess = state._downloadQualitySession;
+  const opt = sess?.options?.[optIdx];
+  if (!sess || !opt) return;
+
+  const modal = document.getElementById("downloadModal");
+  const overlay = document.getElementById("resolvingOverlay");
+  const statusEl = document.getElementById("resolvingStatusText");
+  if (modal) modal.style.display = "none";
+  if (overlay) overlay.style.display = "flex";
+  if (statusEl) statusEl.textContent = `Fetching ${opt.label ? opt.label + " " : ""}download mirrors...`;
+
   try {
-    let streams = [];
-    if (String(link || "").startsWith("/api/zip/stream")) {
-      streams = [{ server: "ZIP Episode Direct", link, headers: {} }];
-    } else if (/\.(mp4|m3u8|webm|mkv)(\?|$)/i.test(link || "")) {
-      streams = [{ server: "Direct File", link, headers: {} }];
-    } else {
-      const res = await api("/api/movies/resolve-stream", {
-        method: "POST",
-        body: JSON.stringify({
+    let targetLink = opt.link;
+    if (!targetLink && opt.episodesLink) {
+      const epKey = `${state.currentDetail.providerUrl}::${state.currentDetail.scraperValue}::${opt.episodesLink}`;
+      const epHit = uiCache.episodes.get(epKey);
+      let eps = epHit && Date.now() - epHit.at < UI_CACHE_TTL_MS ? epHit.data : null;
+      if (!eps) {
+        const params = new URLSearchParams({
           provider_url: state.currentDetail.providerUrl,
           scraper: state.currentDetail.scraperValue,
-          link,
-          type: mediaType,
-          meta: state.currentDetail.meta,
-        }),
-      });
-      streams = res.streams || [];
-      if (!streams.length) {
-        if (list) list.innerHTML = `<div class="empty-state">${escapeHtml(res.error || "No downloadable mirrors found for this source.")}</div>`;
-        return;
+          url: opt.episodesLink,
+        });
+        const epRes = await api(`/api/movies/episodes?${params.toString()}`);
+        eps = epRes?.episodes || [];
+        if (eps.length) uiCache.episodes.set(epKey, { data: eps, at: Date.now() });
       }
+      const matched = eps.find((e) => e && _extractStrictEpisodeNum(e.title) === opt.targetEpNum);
+      targetLink = matched?.link || matched?.directLinks?.[0]?.link || "";
     }
-    _renderDownloadMirrors(title, streams);
+    if (!targetLink) {
+      showToast(`No Episode ${opt.targetEpNum || ""} link found for ${opt.label}`);
+      if (sess.options.length > 1) _renderDownloadQualityPicker();
+      return;
+    }
+
+    const payload = _buildResolvePayload(targetLink, opt.epTitle || sess.title, opt.type || sess.mediaType);
+    if (!payload.title && opt.epTitle) payload.title = opt.epTitle;
+    const res = await api("/api/movies/resolve-stream", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const streams = res.streams || [];
+    if (!streams.length) {
+      showToast(res.error || `No downloadable mirrors found for ${opt.label || "this source"}.`);
+      if (sess.options.length > 1) _renderDownloadQualityPicker();
+      return;
+    }
+    _renderDownloadMirrors(opt.label ? `${sess.title} (${opt.label})` : sess.title, streams, opt.sizeHint || "", sess.options.length > 1);
+    if (modal) modal.style.display = "flex";
   } catch (err) {
-    if (list) list.innerHTML = `<div class="empty-state">Download error: ${escapeHtml(err.message)}</div>`;
     showToast(`Download error: ${err.message}`);
+    if (sess.options.length > 1) _renderDownloadQualityPicker();
+  } finally {
+    if (overlay) overlay.style.display = "none";
   }
+}
+
+async function resolveForDownload(link, title, mediaType, fallbackSizeHint = "", directSource = false) {
+  const modal = document.getElementById("downloadModal");
+  if (String(link || "").startsWith("/api/zip/stream")) {
+    const matchedEp = (state.currentDetailEpisodes || []).find((e) => e && e.link === link);
+    _renderDownloadMirrors(title, [{ server: "ZIP Episode Direct", link, headers: {}, size_bytes: matchedEp?.size || 0 }]);
+    if (modal) modal.style.display = "flex";
+    return;
+  }
+
+  const options = directSource ? [] : _collectDownloadQualityOptions(link, title, mediaType);
+  if (options.length > 1) {
+    state._downloadQualitySession = { link, title, mediaType, options };
+    _renderDownloadQualityPicker();
+    return;
+  }
+
+  const matchedOpt = directSource ? _collectDownloadQualityOptions(link, title, mediaType).find((o) => o.link === link) : options[0];
+  const singleOpt = matchedOpt || {
+    idx: 0,
+    label: "",
+    sizeHint: fallbackSizeHint || "",
+    serverTitle: title,
+    link,
+    episodesLink: "",
+    type: mediaType,
+    targetEpNum: _extractStrictEpisodeNum(title),
+    epTitle: title,
+  };
+  state._downloadQualitySession = { link, title, mediaType, options: [singleOpt] };
+  await _resolveSelectedDownloadQuality(0);
 }
 
 function downloadCurrentStream() {

@@ -10,11 +10,14 @@ function playAdjacentEpisode(delta) {
 
 async function copyCurrentStreamUrl() {
   if (!state.currentStreamUrl) return showToast("No active stream URL");
+  const fullUrl = String(state.currentStreamUrl).startsWith("/")
+    ? new URL(state.currentStreamUrl, window.location.origin).href
+    : state.currentStreamUrl;
   try {
-    await navigator.clipboard.writeText(state.currentStreamUrl);
+    await navigator.clipboard.writeText(fullUrl);
     showToast("Stream URL copied! Paste into VLC or MX Player.");
   } catch {
-    showToast("URL: " + state.currentStreamUrl.slice(0, 60));
+    showToast("URL: " + fullUrl.slice(0, 60));
   }
 }
 

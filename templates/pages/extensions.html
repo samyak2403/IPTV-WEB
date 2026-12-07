@@ -1,0 +1,50 @@
+        <!-- EXTENSIONS / PROVIDERS TAB -->
+        <section class="tab-panel" id="tab-extensions">
+          <div class="ext-page-shell">
+            <div class="ext-page-header">
+              <div>
+                <h1>Providers</h1>
+                <p class="muted">Install and choose streaming sources</p>
+              </div>
+              <button class="icon-btn ext-refresh-btn" title="Reload extensions" aria-label="Reload extensions" onclick="loadExtensionsPage(true)">
+                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+              </button>
+            </div>
+
+            <div class="ext-source-block">
+              <div class="ext-source-label">Provider source</div>
+              <div class="ext-source-row">
+                <div class="ext-source-picker">
+                  <span class="ext-source-badge-icon" aria-hidden="true">
+                    <svg class="svg-icon sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>
+                  </span>
+                  <div class="ext-source-select-wrap">
+                    <span class="ext-source-caption">Active source</span>
+                    <select id="extSourceSelect" class="ext-source-select" aria-label="Active provider source" onchange="selectExtProviderSource(this.value)">
+                      <option value="">No provider source</option>
+                    </select>
+                  </div>
+                </div>
+                <button class="icon-btn ext-add-source-btn" title="Add provider source" aria-label="Add provider source" onclick="openAddProviderModal('VEGA')">
+                  <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="extInstalledSection" style="display:none;">
+              <div class="ext-section-head">
+                <h2>Installed</h2>
+                <span class="ext-section-count" id="extPageInstalledCount">0</span>
+              </div>
+              <div id="extPageInstalledGrid" class="ext-grid"></div>
+            </div>
+
+            <div id="extAvailableSection">
+              <div class="ext-section-head">
+                <h2>Available</h2>
+                <span class="ext-section-count" id="extPageAvailableCount">0</span>
+              </div>
+              <div id="extPageAvailableGrid" class="ext-grid"></div>
+            </div>
+          </div>
+        </section>

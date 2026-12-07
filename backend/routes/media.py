@@ -5,6 +5,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
+from backend.auth import stream_guard
 from backend.core import remote_zip, subtitles
 
 bp = Blueprint("media", __name__)
@@ -43,23 +44,51 @@ def _content_disposition_attachment(filename: str, fallback_stem: str = "video")
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded_utf8}"
 
 
+def _resolve_media_target(token_arg: str = "", url_arg: str = "", headers_arg: str | dict | None = None) -> tuple[str, dict, dict, bool] | None:
+    """Resolve either an opaque stream token or a raw URL+headers into (url, req_headers, raw_headers, used_token)."""
+    tok = str(token_arg or "").strip()
+    raw_u = str(url_arg or "").strip()
+    if not tok and raw_u.startswith("/api/proxy?"):
+        try:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(raw_u).query)
+            tok = (q.get("t") or [""])[0].strip()
+        except Exception:
+            tok = ""
+    if tok:
+        unsealed = stream_guard.unseal_stream(tok)
+        if not unsealed:
+            return None
+        target_url, hdrs = unsealed
+        req_headers = {"User-Agent": CHROME_UA, "Accept": "*/*", **hdrs}
+        return target_url, req_headers, hdrs, True
+    if not raw_u.lower().startswith(("http://", "https://")):
+        return None
+    req_headers = {"User-Agent": CHROME_UA, "Accept": "*/*"}
+    clean_hdrs: dict[str, str] = {}
+    parsed_hdrs = headers_arg
+    if isinstance(headers_arg, str) and headers_arg.strip():
+        try:
+            parsed_hdrs = json.loads(headers_arg)
+        except Exception:
+            parsed_hdrs = None
+    if isinstance(parsed_hdrs, dict):
+        for k, v in parsed_hdrs.items():
+            if k and v:
+                clean_hdrs[str(k)] = str(v)
+                req_headers[str(k)] = str(v)
+    return raw_u, req_headers, clean_hdrs, False
+
+
 @bp.route("/api/proxy", methods=["GET", "HEAD"])
 def api_proxy():
-    target_url = (request.args.get("url") or "").strip()
-    if not target_url.lower().startswith(("http://", "https://")):
-        return jsonify({"error": "Invalid target URL"}), 400
-
-    req_headers = {"User-Agent": CHROME_UA, "Accept": "*/*"}
-    raw_hdrs = request.args.get("headers")
-    if raw_hdrs:
-        try:
-            parsed_hdrs = json.loads(raw_hdrs)
-            if isinstance(parsed_hdrs, dict):
-                for k, v in parsed_hdrs.items():
-                    if k and v:
-                        req_headers[str(k)] = str(v)
-        except Exception:
-            pass
+    resolved = _resolve_media_target(
+        request.args.get("t") or "",
+        request.args.get("url") or "",
+        request.args.get("headers"),
+    )
+    if not resolved:
+        return jsonify({"error": "Invalid or expired target URL"}), 400
+    target_url, req_headers, raw_hdr_dict, used_token = resolved
     if "Range" in request.headers:
         req_headers["Range"] = request.headers["Range"]
 
@@ -83,17 +112,25 @@ def api_proxy():
     if is_hls and upstream.ok:
         text = upstream.text
         base_url = upstream.url
+        raw_hdrs = request.args.get("headers")
         hdr_param = f"&headers={urllib.parse.quote(raw_hdrs)}" if raw_hdrs else ""
+
+        def _rewrite_proxy_ref(abs_u: str) -> str:
+            if used_token:
+                seg_tok = urllib.parse.quote(stream_guard.seal_stream(abs_u, raw_hdr_dict), safe="")
+                return f"/api/proxy?t={seg_tok}"
+            return f"/api/proxy?url={urllib.parse.quote(abs_u, safe='')}{hdr_param}"
+
         rewritten_lines = []
         for line in text.splitlines():
             stripped = line.strip()
             if stripped and not stripped.startswith("#"):
                 abs_url = urllib.parse.urljoin(base_url, stripped)
-                rewritten_lines.append(f"/api/proxy?url={urllib.parse.quote(abs_url, safe='')}{hdr_param}")
+                rewritten_lines.append(_rewrite_proxy_ref(abs_url))
             elif stripped.startswith("#") and 'URI="' in stripped:
                 def _rw_uri(m):
                     abs_u = urllib.parse.urljoin(base_url, m.group(1))
-                    return f'URI="/api/proxy?url={urllib.parse.quote(abs_u, safe="")}{hdr_param}"'
+                    return f'URI="{_rewrite_proxy_ref(abs_u)}"'
                 rewritten_lines.append(re.sub(r'URI="([^"]+)"', _rw_uri, line))
             else:
                 rewritten_lines.append(line)
@@ -159,24 +196,17 @@ def api_subtitles_convert():
 
 @bp.route("/api/download", methods=["GET"])
 def api_download():
-    target_url = (request.args.get("url") or "").strip()
-    if not target_url.lower().startswith(("http://", "https://")):
-        return jsonify({"error": "Invalid download URL"}), 400
+    resolved = _resolve_media_target(
+        request.args.get("t") or "",
+        request.args.get("url") or "",
+        request.args.get("headers"),
+    )
+    if not resolved:
+        return jsonify({"error": "Invalid or expired download link"}), 400
+    target_url, req_headers, _, _ = resolved
 
     raw_name = (request.args.get("filename") or "video").strip()
     safe_base = _sanitize_filename(raw_name, "video")
-
-    req_headers = {"User-Agent": CHROME_UA, "Accept": "*/*"}
-    raw_hdrs = request.args.get("headers")
-    if raw_hdrs:
-        try:
-            parsed_hdrs = json.loads(raw_hdrs)
-            if isinstance(parsed_hdrs, dict):
-                for k, v in parsed_hdrs.items():
-                    if k and v:
-                        req_headers[str(k)] = str(v)
-        except Exception:
-            pass
 
     try:
         upstream = _proxy_session.get(target_url, headers=req_headers, stream=True, timeout=25, allow_redirects=True)
@@ -232,24 +262,27 @@ def api_download():
 def api_zip_inspect():
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
-        url = (data.get("url") or "").strip()
-        headers = data.get("headers") or {}
+        tok_arg = (data.get("token") or data.get("t") or "").strip()
+        url_arg = (data.get("url") or "").strip()
+        hdrs_arg = data.get("headers") or {}
     else:
-        url = (request.args.get("url") or "").strip()
-        headers = {}
-    if not url.lower().startswith(("http://", "https://")):
+        tok_arg = (request.args.get("t") or "").strip()
+        url_arg = (request.args.get("url") or "").strip()
+        hdrs_arg = {}
+    resolved = _resolve_media_target(tok_arg, url_arg, hdrs_arg)
+    if not resolved:
         return jsonify({"error": "Invalid ZIP URL"}), 400
+    url, _, headers, _ = resolved
     try:
         entries = remote_zip.list_remote_zip_videos(url, headers=headers)
-        hdr_param = f"&headers={urllib.parse.quote(json.dumps(headers))}" if headers else ""
+        enc_t = urllib.parse.quote(stream_guard.seal_stream(url, headers), safe="")
         out = []
         for e in entries:
-            enc_u = urllib.parse.quote(url, safe="")
             enc_e = urllib.parse.quote(e["entry"], safe="")
             out.append({
                 **e,
-                "stream_url": f"/api/zip/stream?url={enc_u}&entry={enc_e}{hdr_param}",
-                "download_url": f"/api/zip/stream?url={enc_u}&entry={enc_e}&download=1{hdr_param}",
+                "stream_url": f"/api/zip/stream?t={enc_t}&entry={enc_e}",
+                "download_url": f"/api/zip/stream?t={enc_t}&entry={enc_e}&download=1",
             })
         return jsonify({"entries": out, "count": len(out)})
     except Exception as exc:
@@ -258,25 +291,19 @@ def api_zip_inspect():
 
 @bp.route("/api/zip/stream", methods=["GET", "HEAD"])
 def api_zip_stream():
-    url = (request.args.get("url") or "").strip()
     entry_name = (request.args.get("entry") or "").strip()
     as_download = request.args.get("download") == "1"
     do_transcode = request.args.get("transcode") == "1"
     start_sec = max(0.0, float(request.args.get("start", "0") or 0))
-    if not url.lower().startswith(("http://", "https://")) or not entry_name:
-        return jsonify({"error": "url and entry are required"}), 400
-
-    hdrs = {"User-Agent": CHROME_UA, "Accept": "*/*"}
-    raw_hdrs = request.args.get("headers")
-    if raw_hdrs:
-        try:
-            parsed = json.loads(raw_hdrs)
-            if isinstance(parsed, dict):
-                for k, v in parsed.items():
-                    if k and v:
-                        hdrs[str(k)] = str(v)
-        except Exception:
-            pass
+    resolved = _resolve_media_target(
+        request.args.get("t") or "",
+        request.args.get("url") or "",
+        request.args.get("headers"),
+    )
+    if not resolved or not entry_name:
+        return jsonify({"error": "Valid token/url and entry are required"}), 400
+    url, _, hdrs, _ = resolved
+    hdrs = {"User-Agent": CHROME_UA, "Accept": "*/*", **hdrs}
 
     try:
         entries = remote_zip.list_remote_zip_videos(url, headers=hdrs)

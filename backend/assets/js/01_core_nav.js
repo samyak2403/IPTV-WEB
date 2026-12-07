@@ -211,6 +211,7 @@ const TAB_ROUTES = {
   tv: { path: "/live", title: "Live TV — IPTVMine Pro" },
   movies: { path: "/movies", title: "Movies & Series — IPTVMine Pro" },
   history: { path: "/history", title: "Watch History & Bookmarks — IPTVMine Pro" },
+  extensions: { path: "/extensions", title: "Providers & Extensions — IPTVMine Pro" },
   settings: { path: "/settings", title: "Settings — IPTVMine Pro" },
   detail: { path: "/detail", title: "Details — IPTVMine Pro" },
   person: { path: "/person", title: "Person — IPTVMine Pro" },
@@ -228,6 +229,7 @@ function tabFromPath(pathname) {
   if (p === "/live" || p === "/tv") return "tv";
   if (p === "/movies") return "movies";
   if (p === "/history" || p === "/bookmarks") return "history";
+  if (p === "/extensions" || p === "/providers") return "extensions";
   if (p === "/settings") return "settings";
   if (p === "/detail") return "detail";
   if (p === "/person") return "person";
@@ -282,6 +284,7 @@ function navigate(tab, pushUrl = true) {
   else if (safeTab === "tv") loadChannels();
   else if (safeTab === "movies") loadMoviesTab();
   else if (safeTab === "history") loadHistoryAndBookmarks();
+  else if (safeTab === "extensions") loadExtensionsPage();
   else if (safeTab === "settings") loadSettingsTab();
   else if (safeTab === "search") setTimeout(() => document.getElementById("globalSearchInput")?.focus(), 50);
   else if (safeTab === "admin") initAdminPage();

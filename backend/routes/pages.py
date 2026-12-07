@@ -27,6 +27,11 @@ def page_history():
     return render_template("base.html", initial_tab="history")
 
 
+@bp.route("/extensions")
+def page_extensions():
+    return render_template("base.html", initial_tab="extensions")
+
+
 @bp.route("/settings")
 def page_settings():
     return render_template("base.html", initial_tab="settings")

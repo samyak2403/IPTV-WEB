@@ -7,7 +7,7 @@ import time
 import requests
 
 from . import database
-from .stream_selector import filter_and_rank_playable
+from .stream_selector import enrich_stream_sizes, filter_and_rank_playable
 
 CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -266,7 +266,7 @@ def _apply_android_scraper_patches(provider_value: str, mod_name: str, js: str) 
             "}),{title:title,synopsis:synopsis,image:image,imdbId:imdbId,type:type,linkList:links}",
             "});}return {title:title,synopsis:synopsis,image:image,imdbId:imdbId,type:type,linkList:links}",
         )
-    if pv == "vega" and mod_name == "stream":
+    if mod_name == "stream":
         js = js.replace(
             'if(!openWebView)throw console.log(`hubcloudExtractor: 403 Forbidden for ${link}, but openWebView solver is not available!`),error',
             "if(!openWebView){return streamLinks}",
@@ -276,14 +276,36 @@ def _apply_android_scraper_patches(provider_value: str, mod_name: str, js: str) 
             "if(403!==(null==(_b=error.response)?void 0:_b.status)){throw error}",
         )
         stale_prefix = 'headers.Cookie||(headers.Cookie="ext_name=ojplmecpdpgccookcobabopnaifgidhf'
-        if stale_prefix in js:
+        while stale_prefix in js:
             start = js.index(stale_prefix)
             end = js.find('")', start + len(stale_prefix))
-            if end != -1:
-                js = js[:start] + 'headers.Cookie||(headers.Cookie="")' + js[end + 2:]
+            if end == -1:
+                break
+            js = js[:start] + 'headers.Cookie=(headers.Cookie||"")' + js[end + 2:]
+        js = js.replace(
+            'const baseUrl=link.split("/").slice(0,3).join("/"),streamLinks=[],openWebView=null==providerContext?void 0:providerContext.openWebView',
+            'const baseUrl=link.split("/").slice(0,3).join("/"),streamLinks=[],openWebView=(null==providerContext?void 0:providerContext.openWebView)||null',
+        )
+        js = js.replace(
+            'throwProviderError("HubCloud",`extract ${link}`,error)',
+            "console.warn('HubCloud extract failed:',error&&error.message||error);return[]",
+        )
+        js = js.replace(
+            'newLink.includes("?link=")&&(newLink=newLink.split("?link=")[1]||newLink)',
+            'newLink.includes("?link=")&&(newLink=decodeURIComponent(newLink.split("?link=")[1]||newLink))',
+        )
+        js = js.replace(
+            'const runner=new Function("navigator","window","document","location",`${code}\\nreturn generateWT;`)',
+            'let runner;try{runner=new Function("navigator","window","document","location",`${code}\\nreturn generateWT;`)}catch(e){return accountToken=>accountToken}',
+        )
+        js = js.replace(
+            'throwProviderError("Vega","stream",error)',
+            "console.warn('Vega stream error:',error&&error.message||error);return[]",
+        )
+        js = re.sub(r"Date\.now\(\)\s*-\s*startTime\s*<\s*45e3", "Date.now() - startTime < 15e3", js)
     if pv in ("hdhub", "hdhub4u") and mod_name == "stream":
-        target = 'redirectLinkText.match(/href="(https:\/\/hubcloud\.[^\/]+\/drive\/[^"]+)"/)[1]'
-        js = js.replace(target, '(redirectLinkText.match(/href="(https:\/\/hubcloud\.[^\/]+\/drive\/[^"]+)"/)||[])[1]')
+        target = r'redirectLinkText.match(/href="(https:\/\/hubcloud\.[^\/]+\/drive\/[^"]+)"/)[1]'
+        js = js.replace(target, r'(redirectLinkText.match(/href="(https:\/\/hubcloud\.[^\/]+\/drive\/[^"]+)"/)||[])[1]')
     return js
 
 def _fetch_scraper_modules(repo_url: str, provider_value: str, module_names: list[str]) -> dict[str, str]:
@@ -478,6 +500,90 @@ def get_episodes(repo_url: str, provider_value: str, url: str, force_refresh: bo
     return out
 
 
+def _is_direct_media_url(url: str) -> bool:
+    u = str(url or "").strip()
+    if not u.lower().startswith(("http://", "https://")):
+        return False
+    return bool(re.search(r"\.(mp4|mkv|webm|m3u8)(\?|#|$)", u, re.I))
+
+
+def _extract_episode_number(text: str) -> int | None:
+    s = str(text or "").strip()
+    if not s:
+        return None
+    m = re.search(r"\b(?:s\d{1,2}\s*[-._ ]*)?(?:episode|ep\.?|e)\s*[-._ ]*0*(\d{1,4})\b(?!\s*[-–—]\s*\d)", s, re.I)
+    if m:
+        return int(m.group(1))
+    m2 = re.match(r"^\s*0*(\d{1,4})\s*(?:[-–—:].*)?$", s)
+    if m2:
+        return int(m2.group(1))
+    return None
+
+
+def _norm_ep_title(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+
+
+def _find_matching_episode(items: list[dict], target_ep_num: int | None, target_title: str) -> dict | None:
+    if not items:
+        return None
+    if target_ep_num is not None:
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            link = (it.get("link") or (it.get("directLinks") or [{}])[0].get("link") or "").strip()
+            if not link:
+                continue
+            if _extract_episode_number(it.get("title", "")) == target_ep_num:
+                return it
+    norm_target = _norm_ep_title(target_title)
+    if len(norm_target) >= 4:
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            link = (it.get("link") or (it.get("directLinks") or [{}])[0].get("link") or "").strip()
+            if not link:
+                continue
+            norm_it = _norm_ep_title(it.get("title", ""))
+            if norm_it and (norm_it == norm_target or norm_it in norm_target or norm_target in norm_it):
+                return it
+    return None
+
+
+def _clean_search_query(title: str) -> str:
+    s = str(title or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"[\[(].*?[\])]", " ", s)
+    s = re.sub(r"\b(480p|720p|1080p|2160p|4k|web-dl|webrip|bluray|hdrip|dual\s+audio|hindi|english|x264|x265|hevc|10bit|esub|season\s*\d+|episode\s*\d+)\b.*", "", s, flags=re.I)
+    s = re.sub(r"[^a-zA-Z0-9\s:'&-]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if not s:
+        words = re.findall(r"[a-zA-Z0-9]+", str(title or ""))
+        s = " ".join(words[:3])
+    return s
+
+
+def _pick_best_search_post(posts: list[dict], query: str) -> dict | None:
+    q_words = [w for w in _norm_ep_title(query).split() if w]
+    if not q_words:
+        return posts[0] if posts else None
+    best = None
+    best_score = -1
+    for post in (posts or [])[:6]:
+        if not isinstance(post, dict) or not post.get("link"):
+            continue
+        p_norm = _norm_ep_title(post.get("title", ""))
+        p_words = p_norm.split()
+        if not p_words or not all(w in p_words for w in q_words):
+            continue
+        score = 100 - len(p_words) + (50 if p_norm.startswith(" ".join(q_words)) else 0)
+        if score > best_score:
+            best_score = score
+            best = post
+    return best
+
+
 def get_streams(repo_url: str, provider_value: str, link: str, media_type: str = "movie", probe: bool = True) -> list[dict]:
     res = _run_node("stream", repo_url, provider_value, ["stream"], {"link": link, "type": media_type})
     streams = [s for s in (res if isinstance(res, list) else []) if isinstance(s, dict) and s.get("link")]
@@ -493,25 +599,42 @@ def resolve_with_auto_fallback(
     initial_link: str,
     media_type: str = "movie",
     meta: dict | None = None,
+    item_title: str = "",
+    movie_title: str = "",
+    owner_key: str | None = None,
 ) -> dict:
     """
     Mirrors VegaStreamFallbackEngine:
-    1. Try requested link (with dead-link probing).
-    2. Try alternate mirrors/servers in meta (preferring non-10bit H.264 first).
+    1. Try requested link (probing live fast links, keeping raw extracted links as last resort).
+    2. Try alternate servers in meta matching the exact episode (or movie links).
+    3. Cross-extension fallback across installed scrapers if current scraper yields no live streams.
+    4. Return last-resort unprobed streams or direct media URL before giving up.
     """
     tried = []
-    # 1. Direct link
-    try:
-        streams = get_streams(repo_url, scraper_value, initial_link, media_type, probe=True)
-        if streams:
-            return {"streams": streams, "server_title": "Direct Link", "provider_value": scraper_value, "is_fallback": False}
-    except Exception as exc:
-        tried.append(f"Direct: {exc}")
+    last_resort = None
+    prefer_h264 = database.get_setting("prefer_h264", "true").lower() == "true"
+    is_series = str(media_type or "").lower() == "series"
+    target_ep_num = _extract_episode_number(item_title) if is_series else None
 
-    # 2. Other servers in meta (skip cross-episode fallback for series so Episode 8 never switches to Episode 1)
-    if str(media_type or "").lower() == "series":
-        return {"streams": [], "error": "No playable streams found for this episode.", "tried": tried}
-    link_list = (meta or {}).get("linkList") or []
+    def try_resolve(scraper: str, target_link: str, t_type: str, srv_title: str, is_fb: bool) -> dict | None:
+        nonlocal last_resort
+        try:
+            raw = get_streams(repo_url, scraper, target_link, t_type, probe=False)
+            if not raw:
+                return None
+            playable = filter_and_rank_playable(raw, prefer_h264=prefer_h264)
+            if playable:
+                return {"streams": playable, "server_title": srv_title, "provider_value": scraper, "is_fallback": is_fb}
+            if last_resort is None:
+                last_resort = {"streams": raw, "server_title": srv_title, "provider_value": scraper, "is_fallback": is_fb}
+        except Exception as exc:
+            tried.append(f"{srv_title}: {exc}")
+        return None
+
+    hit = try_resolve(scraper_value, initial_link, media_type, item_title or "Direct Link", False)
+    if hit:
+        return hit
+
     def server_sort_key(srv):
         t = str(srv.get("title", "")).lower()
         if any(k in t for k in ("10bit", "10-bit", "hevc", "x265", "h265")):
@@ -520,21 +643,79 @@ def resolve_with_auto_fallback(
             return 0
         return 1
 
-    for server in sorted(link_list, key=server_sort_key):
-        for dl in server.get("directLinks") or []:
-            dl_link = (dl.get("link") or "").strip()
-            if not dl_link or dl_link == initial_link:
-                continue
-            try:
-                streams = get_streams(repo_url, scraper_value, dl_link, dl.get("type") or media_type, probe=True)
-                if streams:
-                    return {
-                        "streams": streams,
-                        "server_title": server.get("title") or dl.get("title") or "Fallback Server",
-                        "provider_value": scraper_value,
-                        "is_fallback": True,
-                    }
-            except Exception as exc:
-                tried.append(f"{server.get('title', 'Server')}: {exc}")
+    def search_meta_servers(scraper: str, src_meta: dict | None, skip_link: str, is_fb: bool, max_servers: int | None = None) -> dict | None:
+        link_list = sorted((src_meta or {}).get("linkList") or [], key=server_sort_key)
+        if max_servers:
+            link_list = link_list[:max_servers]
+        for server in link_list:
+            srv_label = server.get("title") or "Fallback Server"
+            if is_series:
+                dls = server.get("directLinks") or []
+                dl = _find_matching_episode(dls, target_ep_num, item_title) if (target_ep_num is not None or item_title) else None
+                if dl:
+                    dl_link = (dl.get("link") or "").strip()
+                    if dl_link and dl_link != skip_link:
+                        res = try_resolve(scraper, dl_link, dl.get("type") or media_type, srv_label, is_fb)
+                        if res:
+                            return res
+                ep_url = (server.get("episodesLink") or "").strip()
+                if ep_url and (target_ep_num is not None or item_title):
+                    try:
+                        eps = get_episodes(repo_url, scraper, ep_url, owner_key=owner_key)
+                        ep = _find_matching_episode(eps, target_ep_num, item_title)
+                        if ep:
+                            ep_link = (ep.get("link") or (ep.get("directLinks") or [{}])[0].get("link") or "").strip()
+                            if ep_link and ep_link != skip_link:
+                                res = try_resolve(scraper, ep_link, media_type, f"{srv_label} • {ep.get('title') or item_title}".strip(" •"), is_fb)
+                                if res:
+                                    return res
+                    except Exception as exc:
+                        tried.append(f"{srv_label} episodes: {exc}")
+            else:
+                for dl in server.get("directLinks") or []:
+                    dl_link = (dl.get("link") or "").strip()
+                    if not dl_link or dl_link == skip_link:
+                        continue
+                    res = try_resolve(scraper, dl_link, dl.get("type") or media_type, srv_label or dl.get("title") or "Fallback Server", is_fb)
+                    if res:
+                        return res
+        return None
 
-    return {"streams": [], "error": "No playable live streams found across servers.", "tried": tried}
+    hit = search_meta_servers(scraper_value, meta, initial_link, is_fb=True)
+    if hit:
+        return hit
+
+    search_title = _clean_search_query(movie_title or (meta or {}).get("title") or "")
+    if search_title and (not is_series or target_ep_num is not None or item_title):
+        installed = [s for s in database.get_installed_extensions(owner_key=owner_key) if s and s.lower() != scraper_value.lower()]
+        priority = ["vega", "drive", "moviesmod", "uhdmovies", "hdhub", "hdhub4u", "topmovies", "1cinevood", "katmovie", "multi", "movieboxweb"]
+        installed.sort(key=lambda s: priority.index(s.lower()) if s.lower() in priority else len(priority))
+        for alt_scraper in installed[:4]:
+            try:
+                posts = search_posts(repo_url, alt_scraper, search_title, 1, owner_key=owner_key)
+                post = _pick_best_search_post(posts, search_title)
+                if not post:
+                    continue
+                alt_meta = get_meta(repo_url, alt_scraper, post["link"], owner_key=owner_key)
+                hit = search_meta_servers(alt_scraper, alt_meta, initial_link, is_fb=True, max_servers=3)
+                if hit:
+                    hit["server_title"] = f"{alt_scraper} • {hit['server_title']}"
+                    return hit
+            except Exception as exc:
+                tried.append(f"{alt_scraper}: {exc}")
+
+    if last_resort and last_resort.get("streams"):
+        last_resort["streams"] = enrich_stream_sizes(last_resort["streams"])
+        return last_resort
+
+    if _is_direct_media_url(initial_link):
+        direct_streams = enrich_stream_sizes([{"server": "Direct", "link": initial_link, "headers": {}, "type": "m3u8" if ".m3u8" in initial_link.lower() else "mp4"}])
+        return {
+            "streams": direct_streams,
+            "server_title": "Direct Link",
+            "provider_value": scraper_value,
+            "is_fallback": False,
+        }
+
+    err_msg = "No playable streams found for this episode." if is_series else "No playable live streams found across servers."
+    return {"streams": [], "error": err_msg, "tried": tried}
