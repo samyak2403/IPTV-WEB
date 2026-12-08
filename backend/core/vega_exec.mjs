@@ -182,7 +182,7 @@ function matchSimple(node, sel) {
     if (!s) return true;
   }
 
-  s = s.replace(/:(first-child|last-child|nth-child\([^)]*\)|first|last|eq\(\d+\))/g, "").trim();
+  s = s.replace(/:(first-child|last-child|nth-child\([^)]*\)|first|last|odd|even|eq\(\d+\))/g, "").trim();
   if (!s) return true;
 
   const attrRe = /\[\s*([a-zA-Z0-9_:-]+)\s*(?:([*^$|~]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+))(?:\s+([iIsS]))?)?\s*\]/g;
@@ -303,18 +303,20 @@ function querySelectorAll(roots, selector) {
           }
         }
       }
-      if (/:first\b/.test(tok)) {
+      const eqM = tok.match(/:eq\((\d+)\)/);
+      if (/:odd\b/.test(tok)) {
+        current = next.filter((_, idx) => idx % 2 === 1);
+      } else if (/:even\b/.test(tok)) {
+        current = next.filter((_, idx) => idx % 2 === 0);
+      } else if (/:first\b/.test(tok)) {
         current = next.length ? [next[0]] : [];
       } else if (/:last\b/.test(tok)) {
         current = next.length ? [next[next.length - 1]] : [];
+      } else if (eqM) {
+        const idx = Number(eqM[1]);
+        current = idx >= 0 && idx < next.length ? [next[idx]] : [];
       } else {
-        const eqM = tok.match(/:eq\((\d+)\)/);
-        if (eqM) {
-          const idx = Number(eqM[1]);
-          current = idx >= 0 && idx < next.length ? [next[idx]] : [];
-        } else {
-          current = next;
-        }
+        current = next;
       }
       directChild = false;
     }
@@ -556,6 +558,23 @@ function createCheerio(html) {
         typeof sel === "function"
           ? wrap(arr.filter((n, i) => !sel.call(n, i, n)))
           : wrap(arr.filter((n) => !matchSelector(n, sel))),
+      add: (sel, ctx) => {
+        const seen = new Set(arr);
+        const combined = arr.slice();
+        const pushNode = (n) => {
+          if (n && n.type === "tag" && !seen.has(n)) {
+            seen.add(n);
+            combined.push(n);
+          }
+        };
+        if (typeof sel === "string") {
+          if (sel.trim().startsWith("<")) parseHtml(sel).children.forEach(pushNode);
+          else querySelectorAll(ctx ? (Array.isArray(ctx) ? ctx : [ctx]) : [doc], sel).forEach(pushNode);
+        } else if (Array.isArray(sel)) sel.forEach(pushNode);
+        else if (sel && typeof sel.length === "number") for (let i = 0; i < sel.length; i++) pushNode(sel[i]);
+        else if (sel) pushNode(sel);
+        return wrap(combined);
+      },
       prop: (name) => {
         if (!arr.length) return undefined;
         const k = String(name || "").toLowerCase();
@@ -591,7 +610,8 @@ function createCheerio(html) {
     if (typeof selector.length === "number") return wrap(Array.from(selector));
     return wrap([]);
   };
-  $.html = () => getInnerHtml(doc);
+  $.html = (target) => (target ? wrap(target).html() : getInnerHtml(doc));
+  $.text = (target) => (target ? wrap(target).text() : getText(doc));
   $.root = () => wrap([doc]);
   return $;
 }
@@ -630,15 +650,36 @@ function createCookieJar() {
 }
 
 function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
+  const baseHeaders = { common: {}, get: {}, post: {}, ...(defaultConfig.headers || {}) };
+  const reqInterceptors = [];
+  const resInterceptors = [];
+
   async function request(urlOrConfig, maybeConfig = {}) {
-    const cfg =
+    let cfg =
       typeof urlOrConfig === "string"
         ? { ...defaultConfig, ...maybeConfig, url: urlOrConfig }
         : { ...defaultConfig, ...(urlOrConfig || {}) };
 
+    const mergedHdrs = {
+      ...(baseHeaders.common || {}),
+      ...baseHeaders,
+      ...(cfg.headers || {}),
+    };
+    delete mergedHdrs.common;
+    delete mergedHdrs.get;
+    delete mergedHdrs.post;
+    cfg.headers = mergedHdrs;
+
+    for (const pair of reqInterceptors) {
+      if (pair && typeof pair.fulfilled === "function") {
+        cfg = await pair.fulfilled(cfg);
+      }
+    }
+
     let finalUrl = cfg.url || "";
-    if (cfg.baseURL && !/^https?:\/\//i.test(finalUrl)) {
-      finalUrl = cfg.baseURL.replace(/\/+$/, "") + "/" + finalUrl.replace(/^\/+/, "");
+    const effectiveBase = cfg.baseURL || defaultConfig.baseURL || "";
+    if (effectiveBase && !/^https?:\/\//i.test(finalUrl)) {
+      finalUrl = effectiveBase.replace(/\/+$/, "") + "/" + finalUrl.replace(/^\/+/, "");
     }
     if (cfg.params && typeof cfg.params === "object") {
       const u = new URL(finalUrl);
@@ -652,7 +693,6 @@ function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
       "User-Agent": CHROME_UA,
       Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       "Accept-Language": "en-US,en;q=0.9",
-      ...(defaultConfig.headers || {}),
       ...(cfg.headers || {}),
     };
     const jarCookie = cookieJar.getHeader(finalUrl);
@@ -663,10 +703,19 @@ function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
     const method = (cfg.method || "GET").toUpperCase();
     const disableRedirect = cfg.maxRedirects === 0 || cfg.maxRedirects === "0";
     const fetchOpts = { method, headers, redirect: disableRedirect ? "manual" : "follow" };
-    if (cfg.data !== undefined && method !== "GET" && method !== "HEAD") {
-      fetchOpts.body = typeof cfg.data === "string" ? cfg.data : JSON.stringify(cfg.data);
-      if (!headers["Content-Type"] && !headers["content-type"] && typeof cfg.data !== "string") {
-        headers["Content-Type"] = "application/json";
+    if (cfg.data !== undefined && cfg.data !== null && method !== "GET" && method !== "HEAD") {
+      if (cfg.data instanceof URLSearchParams) {
+        fetchOpts.body = cfg.data.toString();
+        if (!headers["Content-Type"] && !headers["content-type"]) {
+          headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+        }
+      } else if (typeof cfg.data === "string" || cfg.data instanceof ArrayBuffer || ArrayBuffer.isView(cfg.data)) {
+        fetchOpts.body = cfg.data;
+      } else {
+        fetchOpts.body = JSON.stringify(cfg.data);
+        if (!headers["Content-Type"] && !headers["content-type"]) {
+          headers["Content-Type"] = "application/json";
+        }
       }
     }
 
@@ -680,15 +729,20 @@ function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
         : (resp.headers.get("set-cookie") ? [resp.headers.get("set-cookie")] : []);
       cookieJar.save(resp.url || finalUrl, setCookies);
 
-      const text = await resp.text();
-      let data = text;
-      const ct = (resp.headers.get("content-type") || "").toLowerCase();
-      if (cfg.responseType !== "text" && (ct.includes("json") || text.trim().startsWith("{") || text.trim().startsWith("["))) {
-        try { data = JSON.parse(text); } catch {}
+      let data;
+      if (cfg.responseType === "arraybuffer") {
+        data = await resp.arrayBuffer();
+      } else {
+        const text = await resp.text();
+        data = text;
+        const ct = (resp.headers.get("content-type") || "").toLowerCase();
+        if (cfg.responseType !== "text" && (ct.includes("json") || text.trim().startsWith("{") || text.trim().startsWith("["))) {
+          try { data = JSON.parse(text); } catch {}
+        }
       }
       const respHeaders = {};
       resp.headers.forEach((v, k) => { respHeaders[k] = v; });
-      const resultObj = {
+      let resultObj = {
         data,
         status: resp.status,
         statusText: resp.statusText,
@@ -701,11 +755,26 @@ function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
         : (s) => s >= 200 && s < 300;
       if (!validateStatus(resp.status)) {
         const err = new Error(`Request failed with status code ${resp.status}`);
+        err.isAxiosError = true;
         err.response = resultObj;
         err.status = resp.status;
+        err.config = cfg;
         throw err;
       }
+      for (const pair of resInterceptors) {
+        if (pair && typeof pair.fulfilled === "function") {
+          resultObj = await pair.fulfilled(resultObj);
+        }
+      }
       return resultObj;
+    } catch (err) {
+      let curErr = err;
+      for (const pair of resInterceptors) {
+        if (pair && typeof pair.rejected === "function") {
+          try { return await pair.rejected(curErr); } catch (nextErr) { curErr = nextErr; }
+        }
+      }
+      throw curErr;
     } finally {
       clearTimeout(timer);
     }
@@ -715,13 +784,21 @@ function createAxios(defaultConfig = {}, cookieJar = createCookieJar()) {
   inst.request = request;
   inst.get = (url, cfg) => request(url, { ...(cfg || {}), method: "GET" });
   inst.post = (url, data, cfg) => request(url, { ...(cfg || {}), method: "POST", data });
+  inst.put = (url, data, cfg) => request(url, { ...(cfg || {}), method: "PUT", data });
+  inst.delete = (url, cfg) => request(url, { ...(cfg || {}), method: "DELETE" });
   inst.head = (url, cfg) => request(url, { ...(cfg || {}), method: "HEAD" });
   inst.patch = (url, data, cfg) => request(url, { ...(cfg || {}), method: "PATCH", data });
   inst.create = (c) => createAxios({ ...defaultConfig, ...(c || {}) }, cookieJar);
-  inst.defaults = { headers: { common: {} } };
+  inst.defaults = { headers: baseHeaders };
   inst.interceptors = {
-    request: { use: () => 0 },
-    response: { use: () => 0 },
+    request: {
+      use: (fulfilled, rejected) => { reqInterceptors.push({ fulfilled, rejected }); return reqInterceptors.length - 1; },
+      eject: (id) => { reqInterceptors[id] = null; },
+    },
+    response: {
+      use: (fulfilled, rejected) => { resInterceptors.push({ fulfilled, rejected }); return resInterceptors.length - 1; },
+      eject: (id) => { resInterceptors[id] = null; },
+    },
   };
   return inst;
 }
@@ -735,6 +812,7 @@ async function main() {
   // Browser-compatible globals expected by Vega scrapers (mirrors Android VegaCompatJs)
   globalThis.window = globalThis;
   globalThis.self = globalThis;
+  globalThis.process = globalThis.process || { env: {} };
   globalThis.atob = globalThis.atob || ((b64) => Buffer.from(String(b64), "base64").toString("binary"));
   globalThis.btoa = globalThis.btoa || ((str) => Buffer.from(String(str), "binary").toString("base64"));
 
@@ -767,6 +845,7 @@ async function main() {
     fetch,
     cheerio,
     kvStore,
+    Buffer,
     providerValue,
     commonHeaders,
     getBaseUrl: async (name) => {
@@ -806,8 +885,20 @@ async function main() {
     Crypto: {
       digestStringAsync: async (algo, data) => {
         const a = String(algo || "sha256").toLowerCase().replace("-", "");
-        return crypto.createHash(a).update(String(data)).digest("hex");
+        return crypto.createHash(a).update(String(data ?? "")).digest("hex");
       },
+      digest: async (algo, data) => {
+        const a = String(algo || "sha256").toLowerCase().replace("-", "");
+        const buf = Buffer.isBuffer(data) || ArrayBuffer.isView(data) || data instanceof ArrayBuffer
+          ? Buffer.from(data)
+          : Buffer.from(String(data ?? ""), "utf8");
+        const out = crypto.createHash(a).update(buf).digest();
+        return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+      },
+      getRandomValues: (typedArray) => crypto.randomFillSync(typedArray),
+      randomUUID: () => crypto.randomUUID(),
+      CryptoDigestAlgorithm: { SHA1: "SHA-1", SHA256: "SHA-256", SHA384: "SHA-384", SHA512: "SHA-512", MD5: "MD5" },
+      CryptoEncoding: { HEX: "hex", BASE64: "base64" },
     },
   };
 
@@ -820,6 +911,8 @@ async function main() {
     const m = String(id || "").trim();
     if (m === "axios") return axios;
     if (m === "cheerio") return cheerio;
+    if (m === "buffer" || m === "node:buffer") return { Buffer };
+    if (m === "url" || m === "node:url") return { URL, URLSearchParams };
     if (m.includes("crypto")) return providerContext.Crypto;
     return {};
   };
@@ -837,11 +930,12 @@ async function main() {
         "providerGlobal",
         "fetch",
         "AbortController",
+        "global",
         "window",
         "self",
         code
       );
-      fn(exports, module, requireShim, providerContext, pGlobal, fetch, AbortController, globalThis, globalThis);
+      fn(exports, module, requireShim, providerContext, pGlobal, fetch, AbortController, globalThis, globalThis, globalThis);
       let exp = module.exports;
       if (exp && exp.__esModule && exp.default && typeof exp.default === "object") {
         exp = Object.assign({}, exp, exp.default);
@@ -852,6 +946,34 @@ async function main() {
     }
   }
 
+  const resolveExport = (m, names, allowAny = false) => {
+    if (!m) return null;
+    if (typeof m === "function") return m;
+    for (const n of names) {
+      if (typeof m[n] === "function") return m[n];
+      if (m.default && typeof m.default[n] === "function") return m.default[n];
+    }
+    if (typeof m.default === "function") return m.default;
+    if (allowAny) {
+      for (const [k, v] of Object.entries(m)) {
+        if (k !== "default" && typeof v === "function") return v;
+      }
+    }
+    return null;
+  };
+
+  const attachJarCookies = (streams) =>
+    (streams || []).map((s) => {
+      if (!s || typeof s !== "object" || !s.link) return s;
+      const hdrs = { ...(s.headers && typeof s.headers === "object" ? s.headers : {}) };
+      const hasCookie = Object.keys(hdrs).some((k) => k.toLowerCase() === "cookie");
+      if (!hasCookie && /^https?:\/\//i.test(String(s.link))) {
+        const jarHdr = cookieJar.getHeader(String(s.link));
+        if (jarHdr) hdrs.Cookie = jarHdr;
+      }
+      return Object.keys(hdrs).length ? { ...s, headers: hdrs } : s;
+    });
+
   const signal = new AbortController().signal;
   let result = null;
 
@@ -859,45 +981,46 @@ async function main() {
     const mod = loaded.catalog || {};
     let catalog = [];
     let genres = [];
-    if (typeof mod === "function") catalog = await mod({ providerContext, signal });
-    else if (mod.catalog) catalog = typeof mod.catalog === "function" ? await mod.catalog({ providerContext, signal }) : mod.catalog;
-    else if (Array.isArray(mod)) catalog = mod;
-    if (mod.genres) genres = typeof mod.genres === "function" ? await mod.genres({ providerContext, signal }) : mod.genres;
+    const catFn = resolveExport(mod, ["getCatalog"]);
+    if (catFn) {
+      const r = await catFn({ providerContext, signal });
+      if (Array.isArray(r)) catalog = r;
+      else if (r) { catalog = r.catalog || []; genres = r.genres || []; }
+    } else if (mod.catalog || mod.default?.catalog) {
+      const cSrc = mod.catalog || mod.default.catalog;
+      catalog = typeof cSrc === "function" ? await cSrc({ providerContext, signal }) : cSrc;
+    } else if (Array.isArray(mod) || Array.isArray(mod.default)) {
+      catalog = Array.isArray(mod) ? mod : mod.default;
+    }
+    if (!genres.length && (mod.genres || mod.default?.genres)) {
+      const gSrc = mod.genres || mod.default.genres;
+      genres = typeof gSrc === "function" ? await gSrc({ providerContext, signal }) : gSrc;
+    }
     result = { catalog: catalog || [], genres: genres || [] };
   } else if (action === "posts") {
     const mod = loaded.posts || {};
-    const fn = mod.getPosts || (typeof mod === "function" ? mod : mod.default?.getPosts || mod.default);
+    const fn = resolveExport(mod, ["getPosts"]);
     result = typeof fn === "function"
       ? (await fn({ filter: params.filter || "", page: params.page || 1, provider: providerValue, providerValue, signal, providerContext })) || []
       : [];
   } else if (action === "search") {
     const mod = loaded.posts || {};
-    const fn = mod.getSearchPosts || mod.default?.getSearchPosts;
-    result = typeof fn === "function"
-      ? (await fn({ searchQuery: params.query || "", page: params.page || 1, provider: providerValue, providerValue, signal, providerContext })) || []
-      : [];
+    let fn = resolveExport(mod, ["getSearchPosts"]);
+    let args = { searchQuery: params.query || "", page: params.page || 1, provider: providerValue, providerValue, signal, providerContext };
+    if (!fn) {
+      fn = resolveExport(mod, ["getPosts"]);
+      args = { filter: params.query || "", page: params.page || 1, provider: providerValue, providerValue, signal, providerContext };
+    }
+    result = typeof fn === "function" ? (await fn(args)) || [] : [];
   } else if (action === "meta") {
     const mod = loaded.meta || {};
-    const fn = mod.getMeta || (typeof mod === "function" ? mod : mod.default?.getMeta || mod.default);
+    const fn = resolveExport(mod, ["getMeta"]);
     result = typeof fn === "function"
       ? (await fn({ link: params.link || "", provider: providerValue, providerValue, providerContext, signal })) || {}
       : {};
   } else if (action === "episodes") {
     const mod = loaded.episodes || {};
-    const resolveExport = (m, names) => {
-      if (typeof m === "function") return m;
-      if (!m || typeof m !== "object") return null;
-      for (const n of names) {
-        if (typeof m[n] === "function") return m[n];
-        if (m.default && typeof m.default[n] === "function") return m.default[n];
-      }
-      if (typeof m.default === "function") return m.default;
-      for (const v of Object.values(m)) {
-        if (typeof v === "function") return v;
-      }
-      return null;
-    };
-    const fn = resolveExport(mod, ["getEpisodes", "getEpisodeLinks", "episodes", "episodeLinks"]);
+    const fn = resolveExport(mod, ["getEpisodes", "getEpisodeLinks", "episodes", "episodeLinks"], true);
     const epUrl = params.url || "";
     let rawRes = [];
     if (typeof fn === "function") {
@@ -927,36 +1050,43 @@ async function main() {
         } catch {}
       }
     }
-    const list = Array.isArray(rawRes) ? rawRes : (Array.isArray(rawRes?.episodes) ? rawRes.episodes : (Array.isArray(rawRes?.links) ? rawRes.links : []));
-    result = list
+    const list = Array.isArray(rawRes)
+      ? rawRes
+      : (rawRes?.episodes || rawRes?.linkList || rawRes?.links || rawRes?.data || rawRes?.results || rawRes?.items || []);
+    result = (Array.isArray(list) ? list : [])
       .filter((it) => it && typeof it === "object")
       .map((it, idx) => ({
-        title: it.title || it.name || it.episodeTitle || `Episode ${idx + 1}`,
-        link: it.link || it.url || it.episodeLink || it.href || "",
+        title: it.title || it.name || it.label || it.episodeTitle || `Episode ${idx + 1}`,
+        link: it.link || it.url || it.episodeLink || it.sourceLink || it.href || it.streamLink || it.episodesLink || "",
+        episodesLink: it.episodesLink || undefined,
         directLinks: it.directLinks || undefined,
       }))
       .filter((it) => it.link || (Array.isArray(it.directLinks) && it.directLinks.length > 0));
   } else if (action === "stream") {
     const rawLink = String(params.link || "").trim();
-    const isDirectMedia = (u) => /^https?:\/\/.*\.(mp4|mkv|webm|m3u8)(\?|#|$)/i.test(String(u || "").trim());
+    const isDirectMedia = (u) => /^https?:\/\/.*\.(mp4|mkv|webm|m3u8|mpd|ts)(\?|#|$)/i.test(String(u || "").trim());
     if (isDirectMedia(rawLink)) {
       result = [{ server: "Direct", link: rawLink, type: rawLink.toLowerCase().includes(".m3u8") ? "m3u8" : "mp4" }];
     } else {
       let directJsonUrl = "";
+      let directJsonTitle = "Direct";
       if (rawLink.startsWith("{")) {
         try {
           const parsed = JSON.parse(rawLink);
           const candidate = parsed?.url || parsed?.link || "";
-          if (isDirectMedia(candidate)) directJsonUrl = String(candidate).trim();
+          if (isDirectMedia(candidate)) {
+            directJsonUrl = String(candidate).trim();
+            directJsonTitle = parsed?.title || parsed?.server || "Direct";
+          }
         } catch {}
       }
       if (directJsonUrl) {
-        result = [{ server: "Direct", link: directJsonUrl, type: directJsonUrl.toLowerCase().includes(".m3u8") ? "m3u8" : "mp4" }];
+        result = [{ server: directJsonTitle, link: directJsonUrl, type: directJsonUrl.toLowerCase().includes(".m3u8") ? "m3u8" : "mp4" }];
       } else {
         const mod = loaded.stream || {};
-        const fn = mod.getStream || (typeof mod === "function" ? mod : mod.default?.getStream || mod.default);
+        const fn = resolveExport(mod, ["getStream"], true);
         const invokeStream = async (t) => {
-          if (typeof fn !== "function") return [];
+          if (typeof fn !== "function") return { streams: [], hardFail: false };
           try {
             const out = await fn({
               link: rawLink,
@@ -967,17 +1097,24 @@ async function main() {
               signal,
               providerContext,
             });
-            return Array.isArray(out) ? out : [];
-          } catch {
-            return [];
+            const arr = Array.isArray(out) ? out : (out && typeof out === "object" && out.link ? [out] : []);
+            return { streams: arr, hardFail: false };
+          } catch (e) {
+            const st = e?.response?.status ?? e?.status;
+            const msg = String(e?.message || e || "");
+            const hardFail = st === 400 || st === 403 || (typeof st === "number" && st >= 500) ||
+              /timeout|abort|ECONNREFUSED|ENOTFOUND|HTTP 5\d\d|HTTP 403/i.test(msg);
+            return { streams: [], hardFail };
           }
         };
         const primaryType = params.type || "movie";
-        result = await invokeStream(primaryType);
-        if (!result.length && rawLink) {
+        const first = await invokeStream(primaryType);
+        let streams = first.streams;
+        if (!streams.length && !first.hardFail && rawLink) {
           const altType = primaryType === "series" ? "movie" : "series";
-          result = await invokeStream(altType);
+          streams = (await invokeStream(altType)).streams;
         }
+        result = attachJarCookies(streams);
       }
     }
   }

@@ -102,14 +102,19 @@ def _head_content_length(url: str, hdrs: dict, timeout_sec: float) -> int | None
 
 
 def _probe_one(stream: dict, timeout_sec: float = 2.6) -> tuple[dict, str, int, float, int | None]:
-    url = (stream.get("link") or "").strip()
+    raw_url = (stream.get("link") or "").strip()
+    url, piped_hdrs = (raw_url.split("|", 1)[0].strip(), {}) if "|" not in raw_url else (raw_url.split("|", 1)[0].strip(), dict(p.split("=", 1) for p in raw_url.split("|", 1)[1].split("&") if "=" in p))
     if not url.lower().startswith(("http://", "https://")):
         return stream, ("FAST_LIVE" if url.lower().startswith(("rtmp://", "rtmps://")) else "DEAD"), 2, 0.0, None
 
-    hdrs = {"User-Agent": CHROME_UA, "Accept": "*/*", "Range": "bytes=0-1023"}
-    for k, v in (stream.get("headers") or {}).items():
-        if k and v:
-            hdrs[str(k)] = str(v)
+    url_path = url.lower().split("?")[0].split("#")[0]
+    is_playlist = url_path.endswith((".m3u8", ".m3u"))
+    hdrs = {"User-Agent": CHROME_UA, "Accept": "*/*"}
+    if not is_playlist:
+        hdrs["Range"] = "bytes=0-1023"
+    for k, v in {**piped_hdrs, **(stream.get("headers") or {})}.items():
+        if str(k).strip() and str(v).strip():
+            hdrs[str(k).strip()] = str(v).strip()
 
     start = time.monotonic()
     try:

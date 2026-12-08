@@ -210,6 +210,84 @@ def ensure_base_urls(repo_url: str = "") -> dict[str, str]:
     return dict(_base_urls_cache)
 
 
+def _split_url_and_headers(raw_url: str) -> tuple[str, dict[str, str]]:
+    s = str(raw_url or "").strip()
+    if "|" not in s:
+        return s, {}
+    base, hdr_str = s.split("|", 1)
+    hdrs: dict[str, str] = {}
+    for part in hdr_str.split("&"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if k and v:
+                hdrs[k] = v
+    return base.strip(), hdrs
+
+
+def _normalize_manifest_entries(data: list) -> list[dict]:
+    normalized = []
+    for item in data:
+        if not isinstance(item, dict) or not item.get("value"):
+            continue
+        normalized.append(
+            {
+                "value": str(item.get("value", "")),
+                "display_name": str(item.get("display_name") or item.get("name") or item.get("value")),
+                "version": str(item.get("version", "1.0")),
+                "icon": str(item.get("icon", "")),
+                "type": str(item.get("type", "global")),
+                "disabled": bool(item.get("disabled", False)),
+            }
+        )
+    return normalized
+
+
+def _manifest_from_scraper_map(repo_url: str, data: dict) -> list[dict]:
+    entries = {}
+    for k, v in data.items():
+        if isinstance(v, dict) and v.get("url"):
+            u = str(v["url"]).strip()
+            _base_urls_cache[k] = u
+            if v.get("name"):
+                _base_urls_cache.setdefault(str(v["name"]).strip(), u)
+            entries[k] = str(v.get("name") or k).strip()
+        elif isinstance(v, str) and v.startswith(("http://", "https://")):
+            _base_urls_cache[k] = v.strip()
+            entries[k] = k
+    if not entries:
+        return []
+    global _base_urls_fetched_at
+    _base_urls_fetched_at = time.time()
+
+    base_manifest: list[dict] = []
+    for root in build_repo_urls(repo_url):
+        try:
+            m_data = json.loads(_http_get_text(f"{root}/manifest.json", timeout=10.0))
+            if isinstance(m_data, list):
+                base_manifest = _normalize_manifest_entries(m_data)
+                break
+        except Exception:
+            continue
+
+    by_key = {m["value"].lower(): m for m in base_manifest}
+    out = []
+    for key, name in entries.items():
+        hit = by_key.get(key.lower())
+        if hit:
+            out.append({**hit, "display_name": name or hit["display_name"]})
+        else:
+            out.append({
+                "value": key,
+                "display_name": name or key,
+                "version": "1.0",
+                "icon": "",
+                "type": "global",
+                "disabled": False,
+            })
+    return out
+
+
 def fetch_manifest(repo_url: str, force_refresh: bool = False) -> list[dict]:
     now = time.time()
     if not force_refresh and repo_url in _manifest_cache and (now - _manifest_cache[repo_url][1]) < MANIFEST_TTL:
@@ -219,8 +297,13 @@ def fetch_manifest(repo_url: str, force_refresh: bool = False) -> list[dict]:
     urls_to_try = []
     if low.endswith(".json"):
         urls_to_try.append(repo_url)
+        mirror = to_jsdelivr_mirror(repo_url)
+        if mirror:
+            urls_to_try.append(mirror)
     for root in build_repo_urls(repo_url):
-        urls_to_try.append(f"{root}/manifest.json")
+        u = f"{root}/manifest.json"
+        if u not in urls_to_try:
+            urls_to_try.append(u)
 
     last_err = None
     for u in urls_to_try:
@@ -228,22 +311,14 @@ def fetch_manifest(repo_url: str, force_refresh: bool = False) -> list[dict]:
             text = _http_get_text(u, timeout=15.0)
             data = json.loads(text)
             if isinstance(data, list) and data:
-                normalized = []
-                for item in data:
-                    if not isinstance(item, dict) or not item.get("value"):
-                        continue
-                    normalized.append(
-                        {
-                            "value": str(item.get("value", "")),
-                            "display_name": str(item.get("display_name") or item.get("name") or item.get("value")),
-                            "version": str(item.get("version", "1.0")),
-                            "icon": str(item.get("icon", "")),
-                            "type": str(item.get("type", "global")),
-                            "disabled": bool(item.get("disabled", False)),
-                        }
-                    )
+                normalized = _normalize_manifest_entries(data)
                 _manifest_cache[repo_url] = (normalized, now)
                 return normalized
+            if isinstance(data, dict) and data:
+                mapped = _manifest_from_scraper_map(repo_url, data)
+                if mapped:
+                    _manifest_cache[repo_url] = (mapped, now)
+                    return mapped
         except Exception as exc:
             last_err = exc
             continue
@@ -303,9 +378,73 @@ def _apply_android_scraper_patches(provider_value: str, mod_name: str, js: str) 
             "console.warn('Vega stream error:',error&&error.message||error);return[]",
         )
         js = re.sub(r"Date\.now\(\)\s*-\s*startTime\s*<\s*45e3", "Date.now() - startTime < 15e3", js)
+    if pv in ("hdhub", "hdhub4u") and mod_name == "meta":
+        js = js.replace(
+            'container=$(".page-body")',
+            'container=$(".entry-content, .post-inner, .post-content, .page-body, .page-content, article, #content")',
+        )
+        js = js.replace(
+            'title=container.find(\'h2[data-ved="2ahUKEwjL0NrBk4vnAhWlH7cAHRCeAlwQ3B0oATAfegQIFBAM"],h2[data-ved="2ahUKEwiP0pGdlermAhUFYVAKHV8tAmgQ3B0oATAZegQIDhAM"]\').text()',
+            'title=($("h1.entry-title, h1.post-title, h1.title, .entry-title, h1").first().text().trim() || container.find("h2").first().text().trim() || "")',
+        )
+        js = js.replace(
+            'image=container.find(\'img[decoding="async"]\').attr("src")||""',
+            'image=(container.find(\'img[decoding="async"]\').attr("src") || container.find(\'img[data-lazy-src]\').attr(\'data-lazy-src\') || container.find(\'img\').first().attr(\'src\') || "")',
+        )
+        js = js.replace(
+            'synopsis=container.find(\'strong:contains("DESCRIPTION")\').parent().text().replace("DESCRIPTION:","")',
+            'synopsis=(container.find(\'strong:contains("DESCRIPTION"), strong:contains("PLOT"), strong:contains("Synopsis"), strong:contains("Story")\').parent().text().replace(/DESCRIPTION:|PLOT:|Synopsis:|Story:/gi, "").trim() || container.find(".synopsis").text().trim() || "")',
+        )
     if pv in ("hdhub", "hdhub4u") and mod_name == "stream":
         target = r'redirectLinkText.match(/href="(https:\/\/hubcloud\.[^\/]+\/drive\/[^"]+)"/)[1]'
         js = js.replace(target, r'(redirectLinkText.match(/href="(https:\/\/hubcloud\.[^\/]+\/drive\/[^"]+)"/)||[])[1]')
+    if "netflixmirror" in pv or "netmirror" in pv:
+        js = re.sub(r"Date\.now\(\)\s*-\s*startTime\s*<\s*45e3", "Date.now() - startTime < 10e3", js)
+        js = re.sub(r"(maxWaitMs\s*=[^;]*?:\s*)45e3\b", r"\g<1>8e3", js)
+        js = re.sub(r"(maxWaitingClickPolls\s*=[^;]*?:\s*)5\b", r"\g<1>1", js)
+        js = re.sub(r"timeoutMs\s*:\s*12e4\b", "timeoutMs:10e3", js)
+    if pv == "kisskh" and mod_name == "posts":
+        js = js.replace("{filter:filter,signal:signal,providerContext:providerContext}", "{filter:filter,page:page,signal:signal,providerContext:providerContext}")
+        js = js.replace(
+            "url=`${baseUrl+filter}&type=0`",
+            "url=((b,f,p)=>{let x=(f&&f.trim())||'/api/DramaList/List?type=0&sub=0&country=0&status=0&order=2';if(!x.startsWith('/'))x='/'+x;const n=(typeof p!=='undefined'&&p>1)?p:1;return `${b}${x}${x.includes('?')?'&':'?'}pageSize=100&page=${n}&type=0`;})(baseUrl,filter,typeof page!=='undefined'?page:1)",
+        )
+        js = js.replace("baseUrl+filter", "baseUrl+(filter||'/api/DramaList/List?type=0&sub=0&country=0&status=0&order=2')")
+    if pv == "movieboxweb" and mod_name == "stream":
+        js = js.replace(
+            'const serialized=cheerio.load(html)("#__NUXT_DATA__").text();return serialized?decodeNuxtData(JSON.parse(serialized)):null',
+            'let serialized="";try{serialized=cheerio.load(html)("#__NUXT_DATA__").text()}catch(e){}if(!serialized){const m=(html||"").match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\\s\\S]*?)<\\/script>/i);if(m)serialized=m[1]}try{return serialized?decodeNuxtData(JSON.parse(serialized)):null}catch(e){return null}',
+        )
+        js = js.replace(
+            "const playUrl=absoluteUrl(apiBase,`/wefeed-h5api-bff/subject/play?",
+            "const playUrl=absoluteUrl((apiBase&&!apiBase.includes('localhost'))?apiBase:'https://officialmoviebox.com',`/wefeed-h5api-bff/subject/play?",
+        )
+        js = js.replace(
+            "if(err instanceof MovieBoxPlaybackLimitError)throw err;",
+            "if(err instanceof MovieBoxPlaybackLimitError){console.warn('[movieBoxWeb] Playback limit hit:',err.message);return null;}",
+        )
+    if mod_name == "meta" and ("torrentio" in pv or "everything" in pv or "cinemeta" in js.lower()):
+        js = js.replace(
+            "const meta=null==(_a=response.data)?void 0:_a.meta;",
+            "let meta=null==(_a=response.data)?void 0:_a.meta;if(meta){if(!meta.imdb_id&&meta.id)meta.imdb_id=meta.id;if(!meta.id&&meta.imdb_id)meta.id=meta.imdb_id;if(!meta.name&&meta.title)meta.name=meta.title;if(!meta.name)meta.name=imdbId;if(!meta.imdb_id)meta.imdb_id=imdbId;}",
+        )
+        js = js.replace("meta.imdb_id!==imdbId", "(meta.imdb_id!==imdbId&&meta.id!==imdbId&&false)")
+        js = js.replace("cached.imdb_id===imdbId", "(cached.imdb_id===imdbId||cached.id===imdbId)")
+        js = js.replace(
+            'const url=`${CINEMETA_BASE_URL}/${"series"===type?"series":"movie"}/${imdbId}.json`,',
+            'const primaryType=("series"===type?"series":"movie"),altType=("series"===type?"movie":"series"),url=`${CINEMETA_BASE_URL}/${primaryType}/${imdbId}.json`,',
+        )
+        js = js.replace(
+            "request=providerContext.axios.get(url).then(response=>{",
+            'request=providerContext.axios.get(url).catch(()=>{const fbAlt=(typeof altType!=="undefined"?altType:("series"===type?"movie":"series"));return providerContext.axios.get(`${CINEMETA_BASE_URL}/${fbAlt}/${imdbId}.json`);}).then(response=>{',
+        )
+        js = js.replace(
+            'if("series"===type){',
+            'const effectiveIsSeries=("series"===type||(typeof meta!=="undefined"&&meta&&(meta.type==="series"||(Array.isArray(meta.videos)&&meta.videos.length>0))));if(effectiveIsSeries){',
+        )
+        cinemeta_fb = 'catch(err){try{const m=link.match(/tt\\d+/),id=(m&&m[0])||link,t=(/\\bseries\\b/i.test(link)||(err&&err.message&&/\\bseries\\b/i.test(err.message)))?"series":"movie";return{title:id,synopsis:"Metadata unavailable from Cinemeta. Streams may still be available.",image:"",imdbId:id,type:t,linkList:[{title:t==="series"?"Episodes":"Movie",directLinks:[{title:id,type:t,link:JSON.stringify({title:id,imdbId:id,type:t})}]}]}}catch(_){throw err}}'
+        js = js.replace('catch(err){throwProviderError("Torrentio","metadata",err)}', cinemeta_fb)
+        js = js.replace('catch(err){throwProviderError("Everything","metadata",err)}', cinemeta_fb)
     return js
 
 def _fetch_scraper_modules(repo_url: str, provider_value: str, module_names: list[str]) -> dict[str, str]:
@@ -455,6 +594,12 @@ def get_posts(repo_url: str, provider_value: str, filter_str: str = "", page: in
                 actual_filter = str(cats[0]["filter"])
         except Exception:
             pass
+    if not actual_filter:
+        pv_low = (provider_value or "").lower()
+        if pv_low == "autoembed":
+            actual_filter = "/top/catalog/movie/top.json"
+        elif pv_low == "kisskh":
+            actual_filter = "/api/DramaList/List?type=0&sub=0&country=0&status=0&order=2"
     ck = f"{owner_key}::posts::{repo_url}::{provider_value}::{actual_filter}::{page}"
     if not force_refresh:
         hit = _cache_get(ck, 600.0)
@@ -592,7 +737,18 @@ def _pick_best_search_post(posts: list[dict], query: str) -> dict | None:
 
 def get_streams(repo_url: str, provider_value: str, link: str, media_type: str = "movie", probe: bool = True) -> list[dict]:
     res = _run_node("stream", repo_url, provider_value, ["stream"], {"link": link, "type": media_type})
-    streams = [s for s in (res if isinstance(res, list) else []) if isinstance(s, dict) and s.get("link")]
+    streams = []
+    for s in (res if isinstance(res, list) else []):
+        if not isinstance(s, dict) or not s.get("link"):
+            continue
+        clean_link, piped_hdrs = _split_url_and_headers(s["link"])
+        if not clean_link:
+            continue
+        item = dict(s)
+        item["link"] = clean_link
+        if piped_hdrs:
+            item["headers"] = {**piped_hdrs, **(item.get("headers") or {})}
+        streams.append(item)
     if probe and streams:
         prefer_h264 = database.get_setting("prefer_h264", "true").lower() == "true"
         streams = filter_and_rank_playable(streams, prefer_h264=prefer_h264)
@@ -675,9 +831,10 @@ def resolve_with_auto_fallback(
                         eps = get_episodes(repo_url, scraper, ep_url, owner_key=owner_key)
                         ep = _find_matching_episode(eps, target_ep_num, item_title)
                         if ep:
-                            ep_link = (ep.get("link") or (ep.get("directLinks") or [{}])[0].get("link") or "").strip()
+                            ep_link = (ep.get("link") or (ep.get("directLinks") or [{}])[0].get("link") or ep.get("episodesLink") or "").strip()
                             if ep_link and ep_link != skip_link:
-                                res = try_resolve(scraper, ep_link, media_type, f"{srv_label} • {ep.get('title') or item_title}".strip(" •"), is_fb)
+                                ep_type = "series" if (not ep.get("link") and not ep.get("directLinks") and ep.get("episodesLink")) else media_type
+                                res = try_resolve(scraper, ep_link, ep_type, f"{srv_label} • {ep.get('title') or item_title}".strip(" •"), is_fb)
                                 if res:
                                     return res
                     except Exception as exc:
@@ -721,7 +878,7 @@ def resolve_with_auto_fallback(
         last_resort["streams"] = enrich_stream_sizes(last_resort["streams"])
         return last_resort
 
-    if _is_direct_media_url(initial_link):
+    if _is_direct_media_url(initial_link) and "pixeldrain" not in initial_link.lower() and "pdrain" not in initial_link.lower():
         direct_streams = enrich_stream_sizes([{"server": "Direct", "link": initial_link, "headers": {}, "type": "m3u8" if ".m3u8" in initial_link.lower() else "mp4"}])
         return {
             "streams": direct_streams,
